@@ -34,7 +34,7 @@ test("已完成的任务不再判定", () => {
 test("router 会把 hung 写进台账并返回动作", () => {
 	const store = new Store(tmp());
 	ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1000);
-	const router = createRouter(store, { hungMs: 1000, staleMs: 600_000, log: () => {} });
+	const router = createRouter(store, { hungMs: 1000, staleMs: 600_000, autoAbort: false, log: () => {} });
 	const actions = router.tick(5000);
 	assert.equal(actions.length, 1);
 	assert.equal(actions[0].kind, "hung");
@@ -45,7 +45,7 @@ test("router 会把 hung 写进台账并返回动作", () => {
 test("同一类阻塞重复 tick 不虚增 attempts", () => {
 	const store = new Store(tmp());
 	ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1000);
-	const router = createRouter(store, { hungMs: 1000, staleMs: 600_000, log: () => {} });
+	const router = createRouter(store, { hungMs: 1000, staleMs: 600_000, autoAbort: false, log: () => {} });
 	assert.equal(router.tick(5000).length, 1);
 	assert.equal(router.tick(6000).length, 0);
 	assert.equal(router.tick(7000).length, 0);

@@ -98,6 +98,8 @@ export default function (pi) {
 			liveCtx = ctx;
 			sessionId = ctx?.sessionManager?.getSessionId?.() || "";
 			cwd = ctx?.sessionManager?.getCwd?.() || ctx?.cwd || "";
+			// 没设 DISPATCHD_NAME 时用会话 id 派生，reload 后不需要改环境变量
+			if (!name && sessionId) name = `pi-${sessionId.slice(0, 8)}`;
 			startPoll();
 			await report({ event: "turn_start" });
 		} catch {

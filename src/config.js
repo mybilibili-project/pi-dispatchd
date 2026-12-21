@@ -8,6 +8,9 @@ export const PORT = Number(process.env.DISPATCHD_PORT || 7788);
 export const HUNG_MS = Number(process.env.DISPATCHD_HUNG_MS || 120_000);
 /** 整轮停滞阈值：多久没有任何事件判定 stuck */
 export const STALE_MS = Number(process.env.DISPATCHD_STALE_MS || 600_000);
+/** 检测到 hung 时是否自动下发 abort（默认开） */
+export const AUTO_ABORT = process.env.DISPATCHD_AUTO_ABORT !== "0";
+
 /** semantic 阻塞挂多久后自动 nudge 一次 */
 export const NUDGE_MS = Number(process.env.DISPATCHD_NUDGE_MS || 120_000);
 /** 调度循环间隔 */

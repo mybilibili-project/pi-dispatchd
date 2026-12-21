@@ -1,5 +1,5 @@
 // 调度循环：只读台账，不碰 agent。
-import { HUNG_MS, STALE_MS, NUDGE_MS } from "./config.js";
+import { HUNG_MS, STALE_MS, NUDGE_MS, AUTO_ABORT } from "./config.js";
 
 /**
  * 纯判定：给定任务与阈值，返回应该改成什么。不改返回 null。
@@ -34,7 +34,14 @@ export const NUDGE_BODY = [
 
 export function createRouter(
 	store,
-	{ hungMs = HUNG_MS, staleMs = STALE_MS, nudgeMs = NUDGE_MS, onAction = () => {}, log = console.log } = {},
+	{
+		hungMs = HUNG_MS,
+		staleMs = STALE_MS,
+		nudgeMs = NUDGE_MS,
+		autoAbort = AUTO_ABORT,
+		onAction = () => {},
+		log = console.log,
+	} = {},
 ) {
 	function maybeNudge(task, nowMs, actions) {
 		if (task.state !== "blocked" || task.blocker?.kind !== "semantic") return;
@@ -44,6 +51,16 @@ export function createRouter(
 		store.upsert(task.name, { nudgedAt: nowMs });
 		actions.push({ name: task.name, kind: "nudge" });
 		log(`[nudge] ${task.name} semantic 阻塞超过 ${Math.round(nudgeMs / 1000)}s`);
+	}
+
+	function maybeAbort(task, nowMs, actions) {
+		if (!autoAbort) return;
+		if (task.state !== "blocked" || task.blocker?.kind !== "hung") return;
+		if (task.abortedAt) return;
+		onAction({ name: task.name, action: "abort" });
+		store.upsert(task.name, { abortedAt: nowMs });
+		actions.push({ name: task.name, kind: "abort" });
+		log(`[abort] ${task.name} hung，已下发 abort`);
 	}
 
 	function tick(nowMs = Date.now()) {
@@ -62,8 +79,9 @@ export function createRouter(
 				}
 			}
 
-			// 即使本轮没有新判定，已经躺着的 semantic 阻塞也要检查是否该 nudge
+			// 即使本轮没有新判定，已经躺着的阻塞也要检查是否该 nudge / abort
 			maybeNudge(task, nowMs, actions);
+			maybeAbort(task, nowMs, actions);
 		}
 		return actions;
 	}

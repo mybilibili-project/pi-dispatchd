@@ -31,7 +31,7 @@ DISPATCHD_NAME=pi-a pi
 |---|---|---|---|
 | `human` | 扩展 | `ui_prompt_start` | 进「等你」队列 |
 | `semantic` | 扩展 | `agent_settled` 时没有 `RESULT: DONE` | 超 `NUDGE_MS` 自动催一次 |
-| `hung` | 调度台 | `tool_execution_start` 后超 `HUNG_MS` 无 `tool_execution_end` | `abort` 杀进程树 |
+| `hung` | 调度台 | `tool_execution_start` 后超 `HUNG_MS` 无 `tool_execution_end` | **自动 `abort`**，杀进程树 |
 | `stuck` | 调度台 | 整轮超 `STALE_MS` 无事件 | 标记 |
 
 调度台只读台账，不轮询 pi。
@@ -54,6 +54,7 @@ DISPATCHD_NAME=pi-a pi
 | `DISPATCHD_HUNG_MS` | `120000` | 工具挂死阈值（2 分钟） |
 | `DISPATCHD_STALE_MS` | `600000` | 整轮停滞阈值（10 分钟） |
 | `DISPATCHD_NUDGE_MS` | `120000` | semantic 阻塞多久后自动催 |
+| `DISPATCHD_AUTO_ABORT` | `1` | 检测到 hung 是否自动 abort；设 `0` 只标记不杀 |
 | `DISPATCHD_TICK_MS` | `5000` | 调度循环间隔 |
 | `DISPATCHD_PORT` | `7788` | 监听端口 |
 | `DISPATCHD_DATA` | `./data` | 台账目录 |
@@ -75,7 +76,7 @@ DISPATCHD_NAME=pi-a pi
 ## 测试
 
 ```bash
-npm test              # 46 个用例
+npm test              # 50 个用例
 bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer → nudge
 ```
 
@@ -86,6 +87,7 @@ bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer 
 | `test/ingest.test.js` | 上报转台账、`RESULT:` 解析、三类状态 |
 | `test/router.test.js` | `hung` / `stuck` 判定、`attempts` 不虚增 |
 | `test/router-nudge.test.js` | `semantic` 超时自动催、只催一次、`hung` 不催 |
+| `test/router-abort.test.js` | `hung` 自动 abort、只下一次、可关 |
 | `test/server.test.js` | HTTP API、坏 body、healthz |
 | `test/server-answer.test.js` | 人应答回流、空 body、未知任务 |
 | `test/commands.test.js` | 命令队列 push/drain/隔离 |
