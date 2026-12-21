@@ -1,5 +1,6 @@
 import http from "node:http";
 import { ingest } from "./ingest.js";
+import { CommandQueue } from "./commands.js";
 
 const json = (res, status, obj) => {
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -23,17 +24,10 @@ const readBody = (req, limit = 1_000_000) =>
 		req.on("error", reject);
 	});
 
-export function createServer({ store, log = console.error } = {}) {
-	/** name → 待执行命令（只在工具在飞时被扩展取走） */
-	const commands = new Map();
+export function createServer({ store, log = console.error, commands = new CommandQueue() } = {}) {
+	const drain = (name) => commands.drain(name);
 
-	const drain = (name) => {
-		const list = commands.get(name) || [];
-		commands.delete(name);
-		return list;
-	};
-
-	return http.createServer(async (req, res) => {
+	const server = http.createServer(async (req, res) => {
 		const url = new URL(req.url, "http://localhost");
 		const p = url.pathname;
 
@@ -64,10 +58,21 @@ export function createServer({ store, log = console.error } = {}) {
 		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/abort$/.test(p)) {
 			const name = decodeURIComponent(p.split("/")[3]);
 			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
-			const list = commands.get(name) || [];
-			list.push({ action: "abort", at: Date.now() });
-			commands.set(name, list);
-			return json(res, 200, { ok: true, queued: list.length });
+			return json(res, 200, { ok: true, queued: commands.push(name, { action: "abort" }) });
+		}
+
+		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/answer$/.test(p)) {
+			const name = decodeURIComponent(p.split("/")[3]);
+			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
+			let body = {};
+			try {
+				body = JSON.parse(await readBody(req));
+			} catch {
+				body = {};
+			}
+			const text = String(body.body || "").trim();
+			if (!text) return json(res, 400, { ok: false, error: "body required" });
+			return json(res, 200, { ok: true, queued: commands.push(name, { action: "nudge", body: text }) });
 		}
 
 		if (req.method === "GET" && p === "/api/tasks") {
@@ -99,4 +104,7 @@ export function createServer({ store, log = console.error } = {}) {
 
 		json(res, 404, { ok: false, error: "not found" });
 	});
+
+	server.commands = commands;
+	return server;
 }

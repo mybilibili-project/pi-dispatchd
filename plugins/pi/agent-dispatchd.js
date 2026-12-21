@@ -1,8 +1,8 @@
 /**
- * agent-dispatchd —— pi 扩展：把会话状态推给调度台。
+ * agent-dispatchd —— pi 扩展：把会话状态推给调度台，并接收调度台的命令。
  *
  * 设计约束（见 DESIGN.md）：
- * - 只上报，不注入消息、不改请求行为
+ * - 只上报状态、只执行 abort/nudge；不修改任何请求行为
  * - 任何 handler 失败都不能弄坏 pi（全 try/catch）
  * - 闭包不捕获 ctx：用模块级 liveCtx，防 stale ctx 崩溃（pi-retry-kit 2026-11-07 事故）
  *
@@ -27,7 +27,7 @@ export default function (pi) {
 	let cwd = "";
 	let liveCtx = null;
 	let lastText = "";
-	let watchTimer = null;
+	let timer = null;
 
 	async function report(payload) {
 		if (!name) return;
@@ -44,22 +44,13 @@ export default function (pi) {
 		}
 	}
 
-	function runCommands(commands) {
-		for (const c of commands) {
-			if (c.action !== "abort") continue;
-			try {
-				if (!liveCtx || liveCtx.isIdle?.() === true) continue;
-				liveCtx.abort();
-			} catch {
-				// stale ctx：忽略。宁可漏杀一次，也不能弄崩 pi。
-			}
-		}
-	}
-
-	/** 只在工具在飞时轮询命令通道（工具挂死时这是唯一的控制路径） */
-	function startWatch() {
-		if (watchTimer) return;
-		watchTimer = setInterval(async () => {
+	/**
+	 * 命令通道：常驻轮询。工具在飞时它是唯一能下发 abort 的路径；
+	 * agent 空闲时它是唯一能下发 nudge 的路径。
+	 */
+	function startPoll() {
+		if (timer || !name) return;
+		timer = setInterval(async () => {
 			try {
 				const res = await fetch(`${BASE}/api/commands?name=${encodeURIComponent(name)}`);
 				const body = await res.json();
@@ -68,13 +59,37 @@ export default function (pi) {
 				// 静默
 			}
 		}, POLL_MS);
-		watchTimer.unref?.();
+		timer.unref?.();
 	}
 
-	function stopWatch() {
-		if (watchTimer) {
-			clearInterval(watchTimer);
-			watchTimer = null;
+	function stopPoll() {
+		if (timer) {
+			clearInterval(timer);
+			timer = null;
+		}
+	}
+
+	function runCommands(commands) {
+		for (const c of commands) {
+			if (c.action === "abort") {
+				try {
+					if (!liveCtx || liveCtx.isIdle?.() === true) continue;
+					liveCtx.abort();
+				} catch {
+					// stale ctx：忽略。宁可漏杀一次，也不能弄崩 pi。
+				}
+				continue;
+			}
+			if (c.action === "nudge" && c.body) {
+				try {
+					pi.sendMessage(
+						{ customType: "dispatchd", display: true, content: String(c.body) },
+						{ triggerTurn: true, deliverAs: "followUp" },
+					);
+				} catch {
+					// 注入失败：忽略
+				}
+			}
 		}
 	}
 
@@ -83,6 +98,7 @@ export default function (pi) {
 			liveCtx = ctx;
 			sessionId = ctx?.sessionManager?.getSessionId?.() || "";
 			cwd = ctx?.sessionManager?.getCwd?.() || ctx?.cwd || "";
+			startPoll();
 			await report({ event: "turn_start" });
 		} catch {
 			/* 忽略 */
@@ -90,7 +106,7 @@ export default function (pi) {
 	});
 
 	pi.on("session_shutdown", async () => {
-		stopWatch();
+		stopPoll();
 		liveCtx = null;
 	});
 
@@ -114,12 +130,7 @@ export default function (pi) {
 	pi.on("tool_execution_start", async (event, ctx) => {
 		try {
 			liveCtx = ctx;
-			await report({
-				event: "tool_start",
-				toolCallId: event?.toolCallId,
-				toolName: event?.toolName,
-			});
-			startWatch();
+			await report({ event: "tool_start", toolCallId: event?.toolCallId, toolName: event?.toolName });
 		} catch {
 			/* 忽略 */
 		}
@@ -138,7 +149,6 @@ export default function (pi) {
 		try {
 			liveCtx = ctx;
 			await report({ event: "tool_end", toolCallId: event?.toolCallId, toolName: event?.toolName });
-			stopWatch();
 		} catch {
 			/* 忽略 */
 		}
@@ -165,7 +175,6 @@ export default function (pi) {
 	pi.on("agent_settled", async (_event, ctx) => {
 		try {
 			liveCtx = ctx;
-			stopWatch();
 			await report({ event: "settled", text: lastText });
 		} catch {
 			/* 忽略 */

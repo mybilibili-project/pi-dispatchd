@@ -1,9 +1,11 @@
-// 假 pi ExtensionAPI：只实现扩展用到的 `on`。
+// 假 pi ExtensionAPI：只实现扩展用到的 `on` 和 `sendMessage`。
 // 照搬 agentlink 的「假 Pi 记录调用」思路——不启真 pi、不耗 token、不碰会话文件。
 export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = false } = {}) {
 	const handlers = new Map();
 	const aborts = [];
+	const sent = [];
 	let abortThrows = false;
+	let sendThrows = false;
 	let isIdle = idle;
 
 	const ctx = {
@@ -23,14 +25,18 @@ export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = fal
 		on: (event, fn) => {
 			handlers.set(event, fn);
 		},
+		sendMessage: (msg, opts) => {
+			if (sendThrows) throw new Error("send failed");
+			sent.push({ msg, opts });
+		},
 	};
 
 	return {
 		pi,
 		handlers,
 		aborts,
+		sent,
 		ctx,
-		/** 触发某个事件；没有 handler 返回 undefined */
 		async fire(event, payload = {}) {
 			const fn = handlers.get(event);
 			if (!fn) return undefined;
@@ -39,6 +45,9 @@ export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = fal
 		has: (event) => handlers.has(event),
 		setAbortThrows: (v) => {
 			abortThrows = v;
+		},
+		setSendThrows: (v) => {
+			sendThrows = v;
 		},
 		setIdle: (v) => {
 			isIdle = v;

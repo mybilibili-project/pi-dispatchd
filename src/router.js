@@ -1,9 +1,8 @@
 // 调度循环：只读台账，不碰 agent。
-import { HUNG_MS, STALE_MS } from "./config.js";
+import { HUNG_MS, STALE_MS, NUDGE_MS } from "./config.js";
 
 /**
- * 纯判定：给定任务与阈值，返回应该改成什么。
- * 不改返回 null。
+ * 纯判定：给定任务与阈值，返回应该改成什么。不改返回 null。
  */
 export function classify(task, nowMs, { hungMs = HUNG_MS, staleMs = STALE_MS } = {}) {
 	if (!task) return null;
@@ -24,18 +23,45 @@ export function classify(task, nowMs, { hungMs = HUNG_MS, staleMs = STALE_MS } =
 	return null;
 }
 
-export function createRouter(store, { hungMs = HUNG_MS, staleMs = STALE_MS, log = console.log } = {}) {
+export const NUDGE_BODY = [
+	"你上一轮结束时没有给出 RESULT。",
+	"补一行机器可读的结论，不要解释：",
+	"RESULT: DONE",
+	'RESULT: BLOCKED kind=human_decision q="需要我决定什么"',
+].join("\n");
+
+export function createRouter(
+	store,
+	{ hungMs = HUNG_MS, staleMs = STALE_MS, nudgeMs = NUDGE_MS, onAction = () => {}, log = console.log } = {},
+) {
+	function maybeNudge(task, nowMs, actions) {
+		if (task.state !== "blocked" || task.blocker?.kind !== "semantic") return;
+		if (task.nudgedAt) return;
+		if (nowMs - (task.blocker.since || 0) < nudgeMs) return;
+		onAction({ name: task.name, action: "nudge", body: NUDGE_BODY });
+		store.upsert(task.name, { nudgedAt: nowMs });
+		actions.push({ name: task.name, kind: "nudge" });
+		log(`[nudge] ${task.name} semantic 阻塞超过 ${Math.round(nudgeMs / 1000)}s`);
+	}
+
 	function tick(nowMs = Date.now()) {
 		const actions = [];
 		for (const task of store.list()) {
 			const verdict = classify(task, nowMs, { hungMs, staleMs });
-			if (!verdict) continue;
-			// 已经是同一类阻塞：不要每 tick 都重新记账，否则 attempts 会虚增
-			if (task.state === "blocked" && task.blocker?.kind === verdict.kind) continue;
-			const blocker = { kind: verdict.kind, question: verdict.question, since: nowMs };
-			store.setState(task.name, "blocked", blocker);
-			actions.push({ name: task.name, ...blocker });
-			log(`[blocked] ${task.name} kind=${verdict.kind} ${verdict.question}`);
+
+			if (verdict) {
+				const same = task.state === "blocked" && task.blocker?.kind === verdict.kind;
+				if (!same) {
+					// 已经是同一类阻塞：不要每 tick 都重新记账，否则 attempts 会虚增
+					const blocker = { kind: verdict.kind, question: verdict.question, since: nowMs };
+					store.setState(task.name, "blocked", blocker);
+					actions.push({ name: task.name, ...blocker });
+					log(`[blocked] ${task.name} kind=${verdict.kind} ${verdict.question}`);
+				}
+			}
+
+			// 即使本轮没有新判定，已经躺着的 semantic 阻塞也要检查是否该 nudge
+			maybeNudge(task, nowMs, actions);
 		}
 		return actions;
 	}

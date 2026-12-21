@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 端到端冒烟：起调度台 → 模拟工具挂死 → 确认台账标记 hung → 下发 abort
+# 端到端冒烟：起调度台 → 模拟工具挂死 → 确认台账标记 hung → 下发 abort → 人应答回流 nudge
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,6 +21,10 @@ echo "=== task ==="
 DISPATCHD_DATA="$DATA" node src/index.js task muse-spark-1.3 | grep -E '"(state|kind|question|attempts)"'
 echo "=== abort ==="
 curl -sf -X POST "http://127.0.0.1:$PORT/api/tasks/muse-spark-1.3/abort"; echo
+curl -sf "http://127.0.0.1:$PORT/api/commands?name=muse-spark-1.3"; echo
+echo "=== 人应答回流 ==="
+curl -sf -X POST "http://127.0.0.1:$PORT/api/tasks/muse-spark-1.3/answer" \
+  -H "content-type: application/json" -d '{"body":"先别删，等我看完"}'; echo
 curl -sf "http://127.0.0.1:$PORT/api/commands?name=muse-spark-1.3"; echo
 echo "=== log ==="
 cat "$DATA/serve.log"

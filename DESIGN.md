@@ -198,3 +198,26 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - **可注入故障**：调度台没起、返回 500、`ctx.abort()` 抛 stale ctx、事件洪峰
 
 当前 35 个用例，覆盖：ingest / router / server / store 沙箱 / pi 扩展全链路 / 扩展鲁棒性。
+
+## 10. 命令通道与派活（v0.2）
+
+调度台 → agent 只有一条路：命令队列。扩展常驻轮询 `/api/commands?name=` 取走，
+调度台从不主动连 agent（不写会话文件、不建反向连接）。
+
+| 命令 | 触发 | 扩展动作 |
+|---|---|---|
+| `abort` | `dispatchd abort <name>`，或 router 判 `hung` | `ctx.abort()`（stale ctx 时静默忽略） |
+| `nudge` | `dispatchd answer <name> "..."`，或 `semantic` 阻塞超 `NUDGE_MS` | `pi.sendMessage(..., { triggerTurn, followUp })` |
+
+要点：
+
+- **轮询必须常驻**。工具在飞时它是唯一能下发 `abort` 的路径；agent 空闲时它是唯一能下发 `nudge` 的路径。
+- **自动 nudge 只做一次**：`nudgedAt` 落账，避免每 tick 重复催。
+- **`hung` 不走 nudge**：那是 `abort` 的事，催一个卡在 `await` 里的 agent 没有意义。
+- 人应答走 `POST /api/tasks/:name/answer`，落到同一条命令通道，不另开一条路。
+
+未做：
+
+- 跨 agent 派活（`agentlink` 的 `send_message` 通道，`AGENTLINK_URL` 已预留）
+- 面板
+- claude / codex / dsh / opencode 适配器
