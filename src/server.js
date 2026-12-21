@@ -75,6 +75,29 @@ export function createServer({ store, log = console.error, commands = new Comman
 			return json(res, 200, { ok: true, queued: commands.push(name, { action: "nudge", body: text }) });
 		}
 
+		if (req.method === "POST" && p === "/api/review") {
+			let body = {};
+			try {
+				body = JSON.parse(await readBody(req));
+			} catch {
+				body = {};
+			}
+			const name = String(body.name || "");
+			if (!name || !store.get(name)) return json(res, 404, { ok: false, error: "unknown task" });
+			const decision = String(body.decision || "");
+			if (!["abort", "keep", "notify"].includes(decision)) {
+				return json(res, 400, { ok: false, error: "decision must be abort|keep|notify" });
+			}
+			store.setJudged(name, {
+				decision,
+				reason: String(body.reason || ""),
+				at: Date.now(),
+				by: String(body.by || "supervisor"),
+			});
+			if (decision === "abort") commands.push(name, { action: "abort" });
+			return json(res, 200, { ok: true, name, decision });
+		}
+
 		if (req.method === "GET" && p === "/api/tasks") {
 			return json(res, 200, { tasks: store.list() });
 		}

@@ -21,6 +21,7 @@ export function ingest(store, report, nowMs = Date.now()) {
 	if (report.cwd) patch.cwd = report.cwd;
 	if (report.agent) patch.agent = report.agent;
 	if (report.sessionId) patch.sessionId = report.sessionId;
+	if (report.sessionFile) patch.sessionFile = report.sessionFile;
 
 	switch (report.event) {
 		// 侧车型适配器（codex/opencode/dsh）只能投递、看不到内部事件。

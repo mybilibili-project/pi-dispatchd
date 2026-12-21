@@ -24,6 +24,7 @@ function textOf(message) {
 export default function (pi) {
 	let name = process.env.DISPATCHD_NAME || "";
 	let sessionId = "";
+	let sessionFile = "";
 	let cwd = "";
 	let liveCtx = null;
 	let lastText = "";
@@ -35,7 +36,7 @@ export default function (pi) {
 			const res = await fetch(`${BASE}/api/report`, {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ name, sessionId, cwd, agent: "pi", ...payload }),
+				body: JSON.stringify({ name, sessionId, sessionFile, cwd, agent: "pi", ...payload }),
 			});
 			const body = await res.json().catch(() => null);
 			if (body?.commands?.length) runCommands(body.commands);
@@ -97,6 +98,7 @@ export default function (pi) {
 		try {
 			liveCtx = ctx;
 			sessionId = ctx?.sessionManager?.getSessionId?.() || "";
+			sessionFile = ctx?.sessionManager?.getSessionFile?.() || "";
 			cwd = ctx?.sessionManager?.getCwd?.() || ctx?.cwd || "";
 			// 没设 DISPATCHD_NAME 时用会话 id 派生，reload 后不需要改环境变量
 			if (!name && sessionId) name = `pi-${sessionId.slice(0, 8)}`;

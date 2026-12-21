@@ -3,7 +3,19 @@ import { Store } from "./store.js";
 import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
-import { DATA_DIR, HOST, PORT, TICK_MS, HUNG_MS, STALE_MS, NUDGE_MS, SELF_URL } from "./config.js";
+import {
+	DATA_DIR,
+	HOST,
+	PORT,
+	TICK_MS,
+	HUNG_MS,
+	STALE_MS,
+	NUDGE_MS,
+	SUPERVISOR,
+	ESCALATE_AFTER,
+	JUDGE_TIMEOUT_MS,
+	SELF_URL,
+} from "./config.js";
 
 const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
 
@@ -46,7 +58,14 @@ async function serve() {
 		hungMs: HUNG_MS,
 		staleMs: STALE_MS,
 		nudgeMs: NUDGE_MS,
-		onAction: (a) => queue.push(a.name, { action: a.action, body: a.body }),
+		supervisor: SUPERVISOR,
+		escalateAfter: ESCALATE_AFTER,
+		judgeTimeoutMs: JUDGE_TIMEOUT_MS,
+		onAction: (a) => {
+			// 审查请求发给监工；其余命令发给目标会话
+			if (a.action === "review") queue.push(a.supervisor, { action: "nudge", body: a.body });
+			else queue.push(a.name, { action: a.action, body: a.body });
+		},
 	});
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
@@ -54,6 +73,7 @@ async function serve() {
 	console.log(
 		`台账 ${store.file}  hung=${fmtDur(HUNG_MS)} stale=${fmtDur(STALE_MS)} nudge=${fmtDur(NUDGE_MS)} tick=${TICK_MS}ms`,
 	);
+	console.log(SUPERVISOR ? `监工 ${SUPERVISOR}（第 ${ESCALATE_AFTER} 次直接中止）` : "监工 未配置（hung 直接 abort）");
 
 	const timer = setInterval(() => {
 		try {

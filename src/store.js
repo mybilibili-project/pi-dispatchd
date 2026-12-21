@@ -80,4 +80,41 @@ export class Store extends EventEmitter {
 		this.emit("task", t);
 		return t;
 	}
+
+	/** 记录一次阻塞，供监工看历史；清掉上一轮判断 */
+	addBlock(name, block) {
+		const t = this.tasks.get(name);
+		if (!t) return null;
+		const list = t.blocks || [];
+		list.push(block);
+		t.blocks = list.slice(-20);
+		t.judgingAt = null;
+		t.judged = null;
+		t.updatedAt = now();
+		this.save();
+		this.emit("task", t);
+		return t;
+	}
+
+	/** 记监工的结论 */
+	setJudged(name, judgment) {
+		const t = this.tasks.get(name);
+		if (!t) return null;
+		t.judged = judgment;
+		t.updatedAt = now();
+		this.save();
+		this.emit("task", t);
+		return t;
+	}
+
+	/** 标记已向监工发出审查请求 */
+	setJudging(name, at = now()) {
+		const t = this.tasks.get(name);
+		if (!t) return null;
+		t.judgingAt = at;
+		t.updatedAt = at;
+		this.save();
+		this.emit("task", t);
+		return t;
+	}
 }
