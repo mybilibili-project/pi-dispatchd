@@ -1,6 +1,6 @@
 # 设计：全机 Agent 调度员
 
-> 状态：设计阶段（2026-12-21）。仓库 `agent-dispatchd`。
+> 状态：v1.0（2026-12-21）。仓库 `pi-dispatchd`。**只管 pi，其他适配器已废弃。**
 > 本文记录已确认的定位、边界、架构，以及 pi 源码里查证过的计时器事实。
 
 ---
@@ -244,26 +244,19 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - 面板
 - claude / codex / dsh / opencode 适配器
 
-## 11. 适配器覆盖（v0.3）
+## 11. 只做 pi（v1.0 决定）
 
-四个侧车适配器抄自 `agentlink/plugins/`：投递机制原样保留，方向反过来。
+v0.3.0 曾抄入 claude / codex / opencode / dsh 四家适配器，v1.0 起全部废弃：
 
-| agent | 事件源 | abort | nudge |
-|---|---|---|---|
-| pi | 进程内扩展，全量 | ✅ `ctx.abort()` | ✅ `pi.sendMessage` |
-| claude | 命令 hook（5 个事件） | ❌ | ✅ Stop 返回 `decision:"block"` |
-| codex | 无 | ❌ | ✅ `codex queue --thread --message` |
-| opencode | 无 | ❌ | ✅ `POST /api/session/{id}/prompt` |
-| dsh | 无 | ❌ | ✅ JSON-RPC `session/prompt` |
+| 为什么废 | 说明 |
+|---|---|
+| 只有 pi 有完整事件源 | 侧车适配器看不到 agent 内部事件，只能投递，不能判 hung、不能 abort |
+| abort 是核心能力 | `ctx.abort()` 必须在拥有会话的进程内调用，侧车做不到 |
+| 边界要清楚 | 本机监管 + 单 agent 类型，才可能把「卡死」判准 |
 
-要点：
+废弃的代码在 git 历史里（`v0.3.0` tag），要恢复随时可以。
 
-- **侧车只有投递能力**。codex / opencode / dsh 的桥看不到 agent 内部事件，所以它们用 `event:"hello"` 注册为 `external: true`，router 对它们跳过 `stuck` 判定。不假装能看见。
-- **abort 只有 pi 能做**。`ctx.abort()` 必须在拥有会话的进程内调用；侧车只能投递，不能杀。
-- **claude 的 Stop 就是 `continue: true`**。hook 返回 `{decision:"block", reason}` 等价于 pi 的 `agent_before_settle` + `continue: true`。`stop_hook_active` 防死循环。
+只做 pi 的代价与收益：
 
-未做：
-
-- 面板
-- 侧车的事件源（要等 codex/opencode/dsh 各自暴露 hook 或事件流）
-- 跨机（明确不做，见 §0）
+- 代价：管不到 claude/codex/opencode/dsh
+- 收益：工具级事件全量可见、abort 真能杀、判定不靠猜

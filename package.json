@@ -1,11 +1,11 @@
 {
-  "name": "agent-dispatchd",
+  "name": "pi-dispatchd",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "全机 Agent 调度员：谁在干活、谁卡死、谁该派活。",
+  "description": "pi 的本机调度员：谁在干活、谁卡死、谁该派活。",
   "bin": {
-    "agent-dispatchd": "src/index.js"
+    "pi-dispatchd": "src/index.js"
   },
   "engines": {
     "node": ">=20"
@@ -16,10 +16,10 @@
     "test": "node --test test/*.test.js"
   },
   "keywords": [
-    "agent",
+    "pi",
     "dispatcher",
     "supervisor",
-    "pi"
+    "watchdog"
   ],
   "license": "MIT"
 }
