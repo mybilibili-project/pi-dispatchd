@@ -13,7 +13,6 @@ import {
 	NUDGE_MS,
 	SUPERVISOR,
 	ESCALATE_AFTER,
-	JUDGE_TIMEOUT_MS,
 	SELF_URL,
 } from "./config.js";
 
@@ -60,7 +59,6 @@ async function serve() {
 		nudgeMs: NUDGE_MS,
 		supervisor: SUPERVISOR,
 		escalateAfter: ESCALATE_AFTER,
-		judgeTimeoutMs: JUDGE_TIMEOUT_MS,
 		onAction: (a) => {
 			// 审查请求发给监工；其余命令发给目标会话
 			if (a.action === "review") queue.push(a.supervisor, { action: "nudge", body: a.body });

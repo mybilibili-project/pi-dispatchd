@@ -57,12 +57,18 @@ curl -s -X POST http://127.0.0.1:7788/api/review \
 
 这就是"这次以为不是，下次又卡住就怀疑了"。历史存在台账的 `blocks` 数组里（保留最近 20 条）。
 
-## 超时兜底
+## 监工不回怎么办
 
-监工也会卡住，或者根本没起。所以：
+**一直等，不杀。**
 
-- 问出去之后 `JUDGE_TIMEOUT_MS`（默认 60s）内没有 `/api/review`，调度台自己 abort
-- 没配 `DISPATCHD_SUPERVISOR`，行为回退到"hung 直接 abort"
+调度台问出去之后就不再重复问。任务保持 `blocked`，`judged` 为空，`status` 里能看见它卡着。
+
+不做超时兜底的原因：监工读一个 2.5MB 的会话文件可能要几十秒，60s 超时等于把「先问监工」退回成盲目中止。宁可挂着让人看见，也不误杀。
+
+只有两种情况调度台会自己动手：
+
+- 没配 `DISPATCHD_SUPERVISOR`（回退到「hung 直接 abort」）
+- 同一会话第 `ESCALATE_AFTER` 次阻塞（累计怀疑，不再问）
 
 ## 监工的提示词
 

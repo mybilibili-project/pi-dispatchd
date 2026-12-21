@@ -15,7 +15,6 @@ function boot(opts = {}) {
 		hungMs: 1000,
 		staleMs: 1e9,
 		nudgeMs: 1e9,
-		judgeTimeoutMs: 10_000,
 		escalateAfter: 2,
 		log: () => {},
 		onAction: (a) => actions.push(a),
@@ -59,12 +58,16 @@ describe("监工协议", () => {
 		assert.ok(actions.some((a) => a.action === "abort"));
 	});
 
-	test("等监工超时：自己杀", () => {
-		const { store, router, actions } = boot({ supervisor: "pi-overseer", judgeTimeoutMs: 1000 });
+	test("监工不回：一直等，绝不杀", () => {
+		const { store, router, actions } = boot({ supervisor: "pi-overseer" });
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
 		router.tick(2000);
-		router.tick(5000); // 超过 judgeTimeoutMs
-		assert.ok(actions.some((a) => a.action === "abort"));
+		router.tick(5_000);
+		router.tick(60_000);
+		router.tick(600_000);
+		assert.ok(actions.every((a) => a.action !== "abort"), "监工没回就绝不杀");
+		assert.ok(store.get("pi-a").judgingAt, "仍在等");
+		assert.equal(store.get("pi-a").judged, null);
 	});
 
 	test("累计怀疑：第一次放过，第二次直接杀", () => {
@@ -88,6 +91,12 @@ describe("监工协议", () => {
 		router.tick(2000);
 		assert.ok(actions.some((a) => a.action === "abort"));
 		assert.ok(actions.every((a) => a.action !== "review"));
+	});
+
+	test("已经问过还没回 → waiting，不是 fresh", () => {
+		const ask = shouldAskSupervisor({ name: "pi-a", blocks: [{ at: 1 }], judgingAt: 2 }, { supervisor: "pi-overseer" });
+		assert.equal(ask.ask, false);
+		assert.equal(ask.reason, "waiting");
 	});
 
 	test("监工自己卡住不会被问", () => {

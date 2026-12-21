@@ -37,12 +37,13 @@ export function buildReviewRequest(task, { escalateAfter = 2, windowMs = 3_600_0
 }
 
 /** 是否需要问监工（而不是直接处置） */
-export function shouldAskSupervisor(task, { supervisor, escalateAfter = 2, judgeTimeoutMs = 60_000, now = Date.now() } = {}) {
+export function shouldAskSupervisor(task, { supervisor, escalateAfter = 2 } = {}) {
 	if (!supervisor) return { ask: false, reason: "no-supervisor" };
 	if (task.name === supervisor) return { ask: false, reason: "self" };
 	const blocks = task.blocks || [];
 	if (blocks.length >= escalateAfter) return { ask: false, reason: "repeated" };
-	if (task.judgingAt && now - task.judgingAt > judgeTimeoutMs) return { ask: false, reason: "judge-timeout" };
-	if (task.judgingAt || task.judged) return { ask: false, reason: "already-judged" };
+	if (task.judged) return { ask: false, reason: "already-judged" };
+	// 已经问过、还没回：一直等。监工慢不等于该杀。
+	if (task.judgingAt) return { ask: false, reason: "waiting" };
 	return { ask: true, reason: "fresh" };
 }

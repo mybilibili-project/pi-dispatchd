@@ -17,9 +17,6 @@ export const SUPERVISOR = process.env.DISPATCHD_SUPERVISOR || "";
 /** 同一会话阻塞几次后不再问监工，直接中止 */
 export const ESCALATE_AFTER = Number(process.env.DISPATCHD_ESCALATE_AFTER || 2);
 
-/** 问监工后等多久还没回，就自己中止 */
-export const JUDGE_TIMEOUT_MS = Number(process.env.DISPATCHD_JUDGE_TIMEOUT_MS || 60_000);
-
 /** 累计怀疑的统计窗口 */
 export const BLOCK_WINDOW_MS = Number(process.env.DISPATCHD_BLOCK_WINDOW_MS || 3_600_000);
 

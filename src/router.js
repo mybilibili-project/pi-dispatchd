@@ -7,7 +7,6 @@ import {
 	AUTO_ABORT,
 	SUPERVISOR,
 	ESCALATE_AFTER,
-	JUDGE_TIMEOUT_MS,
 	BLOCK_WINDOW_MS,
 } from "./config.js";
 import { buildReviewRequest, shouldAskSupervisor } from "./supervisor.js";
@@ -51,7 +50,6 @@ export function createRouter(store, options = {}) {
 		autoAbort = AUTO_ABORT,
 		supervisor = SUPERVISOR,
 		escalateAfter = ESCALATE_AFTER,
-		judgeTimeoutMs = JUDGE_TIMEOUT_MS,
 		blockWindowMs = BLOCK_WINDOW_MS,
 		onAction = () => {},
 		log = console.log,
@@ -125,12 +123,14 @@ export function createRouter(store, options = {}) {
 				continue;
 			}
 
-			const ask = shouldAskSupervisor(t, { supervisor, escalateAfter, judgeTimeoutMs, now: nowMs });
+			const ask = shouldAskSupervisor(t, { supervisor, escalateAfter });
 			if (ask.ask) {
 				askSupervisor(t, nowMs, actions);
 				continue;
 			}
-			// 不问监工了：没配监工 / 反复阻塞 / 等太久没回
+			// 已经问过、还没回：一直等。不做超时兜底——监工慢不等于该杀。
+			if (ask.reason === "waiting") continue;
+			// 其余：没配监工 / 反复阻塞 / 监工自己卡住
 			doAbort(t, nowMs, actions, ask.reason);
 		}
 		return actions;

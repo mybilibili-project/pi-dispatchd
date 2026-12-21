@@ -52,7 +52,7 @@ DISPATCHD_NAME=pi-a pi
 
 **累计怀疑**：第 1 次卡住问监工，监工说 `keep`；第 2 次卡住不再问，直接 `abort`。历史存在台账的 `blocks` 里。
 
-**超时兜底**：问出去 `JUDGE_TIMEOUT_MS` 内没回，调度台自己 abort。没配监工则回退到直接 abort。
+**监工不回就一直等**，不杀。监工慢不等于该杀——超时兜底会把「先问监工」退回成盲目中止。只有没配监工、或同一会话第 N 次阻塞，调度台才自己动手。
 
 启动监工（一个普通 pi 会话）：
 
@@ -84,7 +84,6 @@ DISPATCHD_NAME=pi-overseer pi
 | `DISPATCHD_AUTO_ABORT` | `1` | 检测到 hung 是否自动 abort；设 `0` 只标记不杀 |
 | `DISPATCHD_SUPERVISOR` | 空 | 监工会话的名字；设了才走「先问监工」 |
 | `DISPATCHD_ESCALATE_AFTER` | `2` | 同一会话第几次阻塞后不再问监工 |
-| `DISPATCHD_JUDGE_TIMEOUT_MS` | `60000` | 等监工回复的超时 |
 | `DISPATCHD_BLOCK_WINDOW_MS` | `3600000` | 累计怀疑的统计窗口 |
 | `DISPATCHD_TICK_MS` | `5000` | 调度循环间隔 |
 | `DISPATCHD_PORT` | `7788` | 监听端口 |
@@ -108,7 +107,7 @@ DISPATCHD_NAME=pi-overseer pi
 ## 测试
 
 ```bash
-npm test              # 61 个用例
+npm test              # 62 个用例
 bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer → nudge
 ```
 
