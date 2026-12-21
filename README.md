@@ -119,7 +119,7 @@ bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer 
 | `test/router.test.js` | `hung` / `stuck` 判定、`attempts` 不虚增 |
 | `test/router-nudge.test.js` | `semantic` 超时自动催、只催一次、`hung` 不催 |
 | `test/router-abort.test.js` | `hung` 自动 abort、只下一次、可关 |
-| `test/supervisor.test.js` | 问监工、keep/abort、超时兜底、累计升级、`/api/review` |
+| `test/supervisor.test.js` | 问监工、keep/abort、监工不回一直等、累计升级、`/api/review` |
 | `test/server.test.js` | HTTP API、坏 body、healthz |
 | `test/server-answer.test.js` | 人应答回流、空 body、未知任务 |
 | `test/commands.test.js` | 命令队列 push/drain/隔离 |
