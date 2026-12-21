@@ -1,8 +1,10 @@
-# mybilibili-legacy
-  
----
+# mybilibili-web
 
-> ⚠️ **DEPRECATED - 已废弃**  
-> 这是 mybilibili 项目的**历史遗留仓库**，仅保留 git commit 历史记录。  
-> 代码已合并到主仓库 [mybilibili/old/](https://github.com/chentianxiong123/mybilibili/tree/old) 目录。  
-> 新功能开发请在主仓库进行。
+> 仓库改造中，master 暂时留空。
+
+旧代码已完整封存至 [`legacy/mybilibili-web`](https://github.com/mybilibili-project/mybilibili-web/tree/legacy/mybilibili-web) 分支：
+
+- Vue 3 + Vite 仿 B 站前端，99 个文件
+- 16 个 commit 历史完整保留
+
+新用途待定。
