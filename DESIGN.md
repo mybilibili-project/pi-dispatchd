@@ -1,0 +1,158 @@
+# 设计：全机 Agent 调度员
+
+> 状态：设计阶段（2026-12-21）。仓库名待定，候选 `dispatchd` / `conductor`。
+> 本文记录已确认的定位、边界、架构，以及 pi 源码里查证过的计时器事实。
+
+---
+
+## 1. 定位
+
+**不是守卫，是调度员。**
+
+- 守卫：看住一个卡住的东西，告诉你它卡了。
+- 调度员：这台机器上所有注册进系统的 agent，谁在干活、谁卡死、谁该派活，一屏看全，一直跑。
+
+终局能力三件事：
+
+| | 做什么 | 靠什么 |
+|---|---|---|
+| **收** | 所有 agent 的事件汇成一本台账 | 事件推送 |
+| **判** | 超时 / 无进展 / 无 `RESULT:` → `blocked` | 调度员侧计时 |
+| **派** | 按阻塞类型路由：人 / 别的 agent / 直接杀 | `abort` / `send_message` |
+
+**关键：调度员必须有执行权。** 没有 abort / nudge 的调度员只是个看板。
+
+---
+
+## 2. 不做的事
+
+| 不做 | 理由 |
+|---|---|
+| 轮询 agent 心跳 | `agentlink` 已把"在线/离线/心跳/未读集/read"整体废除，端点返回 410。理由是制造假在线状态。 |
+| 读会话文件 | 单写者原则（agentlink P5）。调度员不碰别人的 `sessionFile`。 |
+| 靠模型自述判断 | 模型无法自证卡死。卡在 `await` 里时它只会回"我在干活"。 |
+
+---
+
+## 3. 架构：推拉分离
+
+```
+agent 进程 ──事件──▶ 台账（一个 json） ◀──轮询── 调度员
+                        │
+                        └─ 超过 T 秒无更新 → 标记 stuck
+```
+
+- **Agent 推（零轮询）**：`tool_execution_start/end`、`agent_settled`、`ui_prompt_start` → 台账。事件驱动，不花 token。
+- **调度员拉（O(1)）**：只轮询本地台账一个文件。超时判断在调度员侧做，不在 agent 侧。
+- **"抽取"的对象从 N 个 agent 变成 1 个台账。** 这样才可能"一直跑"。
+
+项目维度不用 agent 上报：复用 agentlink session 的 `cwd` 字段自动分组。
+注册表复用 agentlink 的 `names.json`，不另起一份。
+
+---
+
+## 4. 三类阻塞
+
+| kind | 谁发现 | 处置 |
+|---|---|---|
+| `human` | `ui_prompt_start` / `ui_prompt_end` | 问你 |
+| `semantic` | `agent_settled` 没出 `RESULT: DONE` | `continue: true` 逼一轮 |
+| `hung` | `tool_execution_start` 后 T 秒无 `tool_execution_end` | `ctx.abort()` 杀进程树 |
+
+三行进**同一张表、同一面阻塞墙**。区别只在谁来发现、怎么杀。
+
+`hung` 是最恶劣的一种：`agent_settled` 不触发、`ui_prompt_start` 不触发、agent 自己都不知道自己被卡了。只能靠外部看门狗。
+
+---
+
+## 5. pi 的计时器：三层，别混
+
+### 5.1 内核只在结束时给时间
+
+`packages/coding-agent/src/core/extensions/types.ts:1116`：
+
+```ts
+export interface ToolExecutionStartEvent {
+	type: "tool_execution_start";
+	toolCallId: string;
+	toolName: string;
+	args: any;
+	parentToolCallId?: string;
+}
+```
+
+**没有时间戳。**
+
+`:1143`：
+
+```ts
+export interface ToolExecutionEndEvent {
+	...
+	/** Milliseconds `execute()` took, measured with a monotonic clock; absent when the tool did not run. */
+	durationMs?: number;
+}
+```
+
+结论：**挂死的工具永远不会有 `tool_execution_end`。** 看门狗判的是"这个 `toolCallId` 在 map 里超过 T 秒还没被删"，不是"durationMs 很大"。
+
+### 5.2 TUI 秒表是渲染层自己记的
+
+`packages/coding-agent/src/core/tools/render-utils.ts:133`：
+
+```ts
+export function startToolTimer(context) {
+	if (context.executionStarted && state.startedAt === undefined) {
+		state.startedAt = Date.now();   // 渲染层自己打的点
+	}
+}
+```
+
+`:148`：`setInterval(() => context.invalidate(), 1000)`，运行中显示 `Elapsed 4.2s`，结束显示 `Took 4.2s`。
+
+### 5.3 pi-web 的秒表是服务端补的
+
+pi-web 编译产物（`.next/static/chunks/app/page-*.js`）：
+
+```js
+if ("tool_execution_start" === t.type) {
+  return i.set(r, { startedAt: n - (nX(t.elapsedMs) ?? 0) }), i
+}
+```
+
+`elapsedMs` **不在 pi 内核里**（grep 全 `packages/` 只有登录动画有同名变量），是 pi-web 服务端自己补的，为了刷新/重连后秒表不错乱。
+
+---
+
+## 6. 看门狗
+
+```js
+const startedAt = new Map()
+pi.on("tool_execution_start", (e) => startedAt.set(e.toolCallId, performance.now()))
+pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
+// 定时检查：now - startedAt > T 且 id 仍在 map 里 → hung
+```
+
+成本一行。pi-web 已证明这个模式可行——它就是靠 `startedAt` + 每秒重绘在浏览器里显示 `Elapsed`。
+
+---
+
+## 7. 命名
+
+候选：
+
+- **`dispatchd`** —— "调度员"直译，`d` 后缀表示常驻
+- **`conductor`** —— 指挥，比 dispatchd 有人味
+
+不用：
+
+- `agent*` 前缀 —— 已有 `agentline` 和 `agentlink` 两个名字只差一个字母，再加第三个彻底分不清
+- `stallguard` —— 说小了，那是 v1 的名字，不是终局
+
+---
+
+## 8. 参考
+
+- `agentlink`（shennian-playground）—— 名字目录、待投队列、插件注入、面板，传输层直接复用
+- `agentline`（mybilibili-project）—— 仓库改造范式：旧代码进 `legacy/*` 分支，master 留新项目
+- `pi-retry-kit`（chentianxiong123）—— 失败分类"只信数字状态码不信文本"；`activeCtx` 模式（闭包不捕获 ctx，防 stale ctx 崩溃）
+- pi 源码 `/mnt/shared/ref-project/agent/pi-agent` —— 事件类型、扩展钩子、计时器
