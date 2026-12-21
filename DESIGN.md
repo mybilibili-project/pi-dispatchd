@@ -1,6 +1,6 @@
 # 设计：全机 Agent 调度员
 
-> 状态：设计阶段（2026-12-21）。仓库名 `dispatchd`。
+> 状态：设计阶段（2026-12-21）。仓库 `agent-dispatchd`。
 > 本文记录已确认的定位、边界、架构，以及 pi 源码里查证过的计时器事实。
 
 ---
@@ -138,15 +138,16 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 ## 7. 命名
 
-**决定：`dispatchd`** —— “调度员”直译，`d` 后缀表示常驻。
+**决定：`agent-dispatchd`** —— `agent` 前缀 + 调度员直译，`d` 后缀表示常驻。
 
-不用：
+- 用连字符而非 `agentdispatchd`，后者会把 `dispatchd` 挤得难以辨认
+- 归类用 GitHub topic（`agent`、`dispatcher`、`supervisor`），不额外占名字
 
-- `agent*` 前缀 —— 已有 `agentline` 和 `agentlink` 两个名字只差一个字母，再加第三个彻底分不清
+否决：
+
+- 裸 `dispatchd` —— 用户要求保留 `agent` 前缀
 - `stallguard` —— 说小了，那是 v1 的名字，不是终局
 - `conductor` —— 和 Netflix Conductor 撞名
-
-归类用 GitHub topic（`agent`、`dispatcher`），不占名字。
 
 ## 8. 参考
 
