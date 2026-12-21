@@ -7,6 +7,8 @@ import { HUNG_MS, STALE_MS, NUDGE_MS } from "./config.js";
 export function classify(task, nowMs, { hungMs = HUNG_MS, staleMs = STALE_MS } = {}) {
 	if (!task) return null;
 	if (task.state === "done" || task.state === "failed") return null;
+	// 侧车适配器没有事件源，看不到内部状态，不判 stuck
+	if (task.external) return null;
 
 	// 工具在飞且超时 → hung。这是最恶劣的一种：没有任何事件会告诉你它卡了。
 	if (task.tool && Number.isFinite(task.tool.startedAt) && nowMs - task.tool.startedAt > hungMs) {

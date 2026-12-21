@@ -47,6 +47,32 @@ DISPATCHD_NAME=pi-a pi
 
 没有这条通道，调度员就只是个看板。
 
+## 适配器
+
+四个侧车适配器抄自 `agentlink/plugins/`，投递机制原样保留，方向反过来（上报 + 取命令）。
+
+| agent | 上报 | abort | nudge | 适配器 |
+|---|---|---|---|---|
+| pi | 全量（工具级） | ✅ `ctx.abort()` | ✅ `sendMessage` | 进程内扩展 |
+| claude | 轮边界 + 工具级 | ❌ | ✅ Stop 拦截 | `plugins/claude/dispatchd-hook.mjs` |
+| codex | 仅注册 | ❌ | ✅ `codex queue` | `plugins/codex/dispatchd-queue.mjs` |
+| opencode | 仅注册 | ❌ | ✅ server prompt | `plugins/opencode/dispatchd-prompt.mjs` |
+| dsh | 仅注册 | ❌ | ✅ session/prompt | `plugins/dsh/dispatchd-prompt.mjs` |
+
+侧车适配器用 `event: "hello"` 注册，台账里标 `external: true`，调度台不对它们判 `stuck`——它们没有事件源，看不到内部状态。这是诚实的限制。
+
+安装：
+
+```bash
+# claude：把 plugins/claude/settings.example.json 合进 ~/.claude/settings.json
+# codex
+DISPATCHD_NAME=codex-a CODEX_THREAD=T1 node plugins/codex/dispatchd-queue.mjs
+# opencode
+DISPATCHD_NAME=oc-a OPENCODE_URL=http://127.0.0.1:4096 node plugins/opencode/dispatchd-prompt.mjs
+# dsh
+DISPATCHD_NAME=dsh-a DSH_RPC_URL=http://127.0.0.1:<port> DSH_TOKEN=<token> node plugins/dsh/dispatchd-prompt.mjs
+```
+
 ## 阈值
 
 | 环境变量 | 默认 | 含义 |
@@ -75,7 +101,7 @@ DISPATCHD_NAME=pi-a pi
 ## 测试
 
 ```bash
-npm test              # 46 个用例
+npm test              # 56 个用例
 bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer → nudge
 ```
 
@@ -92,6 +118,10 @@ bash scripts/smoke.sh # 端到端：挂死 → 标记 hung → abort → answer 
 | `test/store-sandbox.test.js` | 持久化、损坏恢复、原子写、事件 |
 | `test/plugin-pi.test.js` | 假 pi 扩展 → 真调度台，事件全链路 |
 | `test/plugin-robustness.test.js` | 调度台没起 / 返回 500 / stale ctx / idle / 事件洪峰 |
+| `test/adapter-claude.test.js` | hook 全事件、Stop 拦截、调度台没起 |
+| `test/adapter-codex.test.js` | 假 codex 可执行文件记 argv |
+| `test/adapter-opencode.test.js` | mock opencode server |
+| `test/adapter-dsh.test.js` | mock DSH host（token→cookie→prompt） |
 | `test/helpers/` | `makeTempDir`、`bootDaemon`、`makeFakePi`（移植自 agentlink） |
 
 ## 旧代码

@@ -243,3 +243,27 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - 跨 agent 派活（本机内换 owner，走同一条命令通道；不引入 relay）
 - 面板
 - claude / codex / dsh / opencode 适配器
+
+## 11. 适配器覆盖（v0.3）
+
+四个侧车适配器抄自 `agentlink/plugins/`：投递机制原样保留，方向反过来。
+
+| agent | 事件源 | abort | nudge |
+|---|---|---|---|
+| pi | 进程内扩展，全量 | ✅ `ctx.abort()` | ✅ `pi.sendMessage` |
+| claude | 命令 hook（5 个事件） | ❌ | ✅ Stop 返回 `decision:"block"` |
+| codex | 无 | ❌ | ✅ `codex queue --thread --message` |
+| opencode | 无 | ❌ | ✅ `POST /api/session/{id}/prompt` |
+| dsh | 无 | ❌ | ✅ JSON-RPC `session/prompt` |
+
+要点：
+
+- **侧车只有投递能力**。codex / opencode / dsh 的桥看不到 agent 内部事件，所以它们用 `event:"hello"` 注册为 `external: true`，router 对它们跳过 `stuck` 判定。不假装能看见。
+- **abort 只有 pi 能做**。`ctx.abort()` 必须在拥有会话的进程内调用；侧车只能投递，不能杀。
+- **claude 的 Stop 就是 `continue: true`**。hook 返回 `{decision:"block", reason}` 等价于 pi 的 `agent_before_settle` + `continue: true`。`stop_hook_active` 防死循环。
+
+未做：
+
+- 面板
+- 侧车的事件源（要等 codex/opencode/dsh 各自暴露 hook 或事件流）
+- 跨机（明确不做，见 §0）

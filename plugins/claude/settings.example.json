@@ -1,0 +1,59 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "DISPATCHD_URL=http://127.0.0.1:7788 DISPATCHD_NAME=<your-name> node /path/to/agent-dispatchd/plugins/claude/dispatchd-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "DISPATCHD_URL=http://127.0.0.1:7788 DISPATCHD_NAME=<your-name> node /path/to/agent-dispatchd/plugins/claude/dispatchd-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "DISPATCHD_URL=http://127.0.0.1:7788 DISPATCHD_NAME=<your-name> node /path/to/agent-dispatchd/plugins/claude/dispatchd-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "DISPATCHD_URL=http://127.0.0.1:7788 DISPATCHD_NAME=<your-name> node /path/to/agent-dispatchd/plugins/claude/dispatchd-hook.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "DISPATCHD_URL=http://127.0.0.1:7788 DISPATCHD_NAME=<your-name> node /path/to/agent-dispatchd/plugins/claude/dispatchd-hook.mjs",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

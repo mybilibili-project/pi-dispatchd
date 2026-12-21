@@ -23,6 +23,13 @@ export function ingest(store, report, nowMs = Date.now()) {
 	if (report.sessionId) patch.sessionId = report.sessionId;
 
 	switch (report.event) {
+		// 侧车型适配器（codex/opencode/dsh）只能投递、看不到内部事件。
+		// 它们用 hello 注册自己：state=idle + external，调度台不对它们判 stuck。
+		case "hello":
+			patch.state = "idle";
+			patch.external = true;
+			break;
+
 		case "turn_start":
 			patch.state = "running";
 			patch.blocker = null;
