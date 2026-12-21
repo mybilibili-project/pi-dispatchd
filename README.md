@@ -78,10 +78,17 @@ pi-dispatchd keep <name> "原因"   # 3b. 放过
 ## pi 扩展
 
 ```bash
-cp plugins/pi/agent-dispatchd.js ~/.pi/agent/extensions/pi-dispatchd.js
+cp -r plugins/pi/agent-dispatchd ~/.pi/agent/extensions/pi-dispatchd
 ```
 
-它只做两件事：**上报事件**、**执行 abort**。
+它做三件事：**上报事件**、**执行 abort**、**goal 模式**。
+
+goal 模式是内置的（源自 ，已 vendor 进  并合并进本扩展），
+不是第二个插件—— 只是这个扩展注册的一个命令。
+
+
+
+只有显式  才会自动续跑；没开 goal 的会话行为和以前完全一样。
 
 认名：`DISPATCHD_NAME` 优先，没设就用会话 id 派生 `pi-<前8位>`。
 `DISPATCHD_SUPERVISOR` 指定的监工会话免检。
