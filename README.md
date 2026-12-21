@@ -57,9 +57,21 @@ DISPATCHD_NAME=pi-a pi          # 或写进环境变量
 ## 测试
 
 ```bash
-npm test              # 18 个用例
+npm test              # 35 个用例
 bash scripts/smoke.sh # 端到端：模拟工具挂死 → 标记 hung → 下发 abort
 ```
+
+测试框架照搬 `agentlink`：每个用例一个临时目录 + 随机端口，零真 pi、零真 token、零会话文件。
+
+| 文件 | 覆盖 |
+|---|---|
+| `test/ingest.test.js` | 上报转台账、`RESULT:` 解析、三类状态 |
+| `test/router.test.js` | `hung` / `stuck` 判定、`attempts` 不虚增 |
+| `test/server.test.js` | HTTP API、坏 body、healthz |
+| `test/store-sandbox.test.js` | 持久化、损坏恢复、原子写、事件 |
+| `test/plugin-pi.test.js` | 假 pi 扩展 → 真调度台，事件全链路 |
+| `test/plugin-robustness.test.js` | 调度台没起 / 返回 500 / stale ctx / idle / 事件洪峰 |
+| `test/helpers/` | `makeTempDir`、`bootDaemon`、`makeFakePi`（移植自 agentlink） |
 
 ## 旧代码
 

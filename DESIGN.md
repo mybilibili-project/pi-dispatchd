@@ -180,3 +180,21 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - 跨 agent 适配器（claude / codex / dsh / opencode）
 - 人应答回流（`human` 阻塞目前只记录，不推给人）
 - 自动 nudge（`semantic` 阻塞目前只记录，不触发 `continue: true`）
+
+### 测试框架（移植自 agentlink）
+
+不自己发明沙箱，直接搬 `agentlink/test/helpers` 的套路：
+
+| helper | 作用 |
+|---|---|
+| `makeTempDir(prefix)` | 每个用例一个临时目录，进程退出递归清理 |
+| `bootDaemon()` | 临时目录 + Store + server + router，绑 `0` 由内核挑端口，可选自动 tick |
+| `makeFakePi()` | 假 `ExtensionAPI`：只实现 `on`，记录 `ctx.abort()` 调用，可注入 idle / stale ctx |
+
+原则（与 agentlink 一致）：
+
+- **零真 pi、零真 token、零会话文件**——假扩展对象记录调用，不碰真实会话
+- **动态端口**，不用 `Math.random()` 撞车
+- **可注入故障**：调度台没起、返回 500、`ctx.abort()` 抛 stale ctx、事件洪峰
+
+当前 35 个用例，覆盖：ingest / router / server / store 沙箱 / pi 扩展全链路 / 扩展鲁棒性。
