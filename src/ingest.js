@@ -1,22 +1,9 @@
 // 上报 → 台账。纯函数式，方便单测。
-// 契约：agent 每轮结束必须给出 RESULT: DONE / BLOCKED / PROGRESS；
-// 没给就是 semantic 阻塞（治懒）。
-export const RESULT_RE = /RESULT:\s*(DONE|BLOCKED|PROGRESS)\b([^\n]*)/i;
-
-export function parseResult(text) {
-	const m = RESULT_RE.exec(text || "");
-	if (!m) return null;
-	const rest = m[2] || "";
-	const q =
-		/q=["']([^"']+)["']/.exec(rest)?.[1] ||
-		/q=(\S+)/.exec(rest)?.[1] ||
-		"";
-	return { kind: m[1].toUpperCase(), question: q };
-}
-
+// 只记录事实，不判定"完成"或"偷懒"——那是监工的活。
 export function ingest(store, report, nowMs = Date.now()) {
 	const name = report?.name;
 	if (!name) throw new Error("name required");
+
 	const patch = {};
 	if (report.cwd) patch.cwd = report.cwd;
 	if (report.agent) patch.agent = report.agent;
@@ -63,25 +50,13 @@ export function ingest(store, report, nowMs = Date.now()) {
 			patch.blocker = null;
 			break;
 
-		case "settled": {
-			const r = parseResult(report.text);
+		case "settled":
+			// 一轮结束 = 空闲等人。是否"做完"调度台不知道，也不猜。
 			patch.tool = null;
+			patch.state = "idle";
+			patch.blocker = null;
 			patch.result = report.text ? String(report.text).slice(-400) : "";
-			if (!r) {
-				patch.state = "blocked";
-				patch.blocker = { kind: "semantic", question: "结束时没有给出 RESULT", since: nowMs };
-			} else if (r.kind === "DONE") {
-				patch.state = "done";
-				patch.blocker = null;
-			} else if (r.kind === "BLOCKED") {
-				patch.state = "blocked";
-				patch.blocker = { kind: "semantic", question: r.question || "agent 自报阻塞", since: nowMs };
-			} else {
-				patch.state = "running";
-				patch.blocker = null;
-			}
 			break;
-		}
 
 		default:
 			break;

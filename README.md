@@ -106,7 +106,7 @@ bash scripts/smoke.sh # 端到端：模拟挂死 → 标记 hung → 人工 abor
 
 | 文件 | 覆盖 |
 |---|---|
-| `test/ingest.test.js` | 上报转台账、`RESULT:` 解析、工具起停 |
+| `test/ingest.test.js` | 上报转台账、工具起停、settled 归 idle |
 | `test/router.test.js` | `hung` / `stuck` 判定 |
 | `test/supervisor.test.js` | 只记账不处置、review 材料、abort/keep/notify |
 | `test/anomalies.test.js` | 异常序号、长轮询、游标 |

@@ -74,31 +74,9 @@ describe("pi 扩展 → 调度台", () => {
 		);
 	});
 
-	test("settled + RESULT: DONE → done", async () => {
+	test("settled → idle（不判完成也不判偷懒）", async () => {
 		process.env.DISPATCHD_URL = d.base;
 		process.env.DISPATCHD_NAME = "pi-s3";
-		const plugin = await load();
-		const fake = makeFakePi();
-		plugin(fake.pi);
-
-		await fake.fire("session_start");
-		await fake.fire("message_end", {
-			message: { role: "assistant", content: [{ type: "text", text: "干完了\nRESULT: DONE" }] },
-		});
-		await fake.fire("agent_settled", {});
-
-		await waitFor(
-			async () => {
-				const r = await get(d.base, "/api/tasks/pi-s3");
-				return r.json?.state === "done";
-			},
-			{ label: "done" },
-		);
-	});
-
-	test("settled 没给 RESULT → semantic 阻塞", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-s4";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -108,14 +86,11 @@ describe("pi 扩展 → 调度台", () => {
 		await fake.fire("agent_settled", {});
 
 		await waitFor(
-			async () => {
-				const r = await get(d.base, "/api/tasks/pi-s4");
-				return r.json?.state === "blocked";
-			},
-			{ label: "blocked" },
+			async () => (await get(d.base, "/api/tasks/pi-s3")).json?.state === "idle",
+			{ label: "idle" },
 		);
-		const { json } = await get(d.base, "/api/tasks/pi-s4");
-		assert.equal(json.blocker.kind, "semantic");
+		const { json } = await get(d.base, "/api/tasks/pi-s3");
+		assert.equal(json.blocker, null);
 	});
 
 	test("ui_prompt_start → human 阻塞，end 后恢复 running", async () => {

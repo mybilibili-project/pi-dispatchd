@@ -39,10 +39,10 @@
 | | 做什么 | 靠什么 |
 |---|---|---|
 | **收** | 所有 agent 的事件汇成一本台账 | 事件推送 |
-| **判** | 超时 / 无进展 / 无 `RESULT:` → `blocked` | 调度员侧计时 |
+| **判** | 超时 / 无进展 → `blocked` | 调度员侧计时 |
 | **派** | 按阻塞类型路由：人 / 别的 agent / 直接杀 | `abort` / `send_message` |
 
-**关键：调度员必须有执行权。** 没有 abort / nudge 的调度员只是个看板。
+**关键：执行权只给监工。** 调度台没有执行权，它只记账。
 
 ---
 
@@ -78,7 +78,7 @@ agent 进程 ──事件──▶ 台账（一个 json） ◀──轮询──
 | kind | 谁发现 | 处置 |
 |---|---|---|
 | `human` | `ui_prompt_start` / `ui_prompt_end` | 问你 |
-| `semantic` | `agent_settled` 没出 `RESULT: DONE` | `continue: true` 逼一轮 |
+| ~~`semantic`~~ | 已删除（普通会话不输出 `RESULT:`，是噪音） | — |
 | `hung` | `tool_execution_start` 后 T 秒无 `tool_execution_end` | `ctx.abort()` 杀进程树 |
 
 三行进**同一张表、同一面阻塞墙**。区别只在谁来发现、怎么杀。
@@ -185,7 +185,7 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 | 文件 | 职责 |
 |---|---|
 | `src/store.js` | 台账，单文件原子写（tmp + rename） |
-| `src/ingest.js` | 上报 → 台账，含 `RESULT:` 解析 |
+| `src/ingest.js` | 上报 → 台账（只记事实） |
 | `src/router.js` | 判定 hung / stuck，写回台账 |
 | `src/server.js` | HTTP API + SSE + abort 命令通道 |
 | `src/index.js` | CLI：serve / status / tasks / task / tick |
@@ -201,7 +201,6 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - 面板
 - 跨 agent 适配器（claude / codex / dsh / opencode）
 - 人应答回流（`human` 阻塞目前只记录，不推给人）
-- 自动 nudge（`semantic` 阻塞目前只记录，不触发 `continue: true`）
 
 ### 测试框架（移植自 agentlink）
 
@@ -228,14 +227,11 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 | 命令 | 触发 | 扩展动作 |
 |---|---|---|
-| `abort` | `dispatchd abort <name>`，或 router 判 `hung` | `ctx.abort()`（stale ctx 时静默忽略） |
-| `nudge` | `dispatchd answer <name> "..."`，或 `semantic` 阻塞超 `NUDGE_MS` | `pi.sendMessage(..., { triggerTurn, followUp })` |
+| `abort` | `pi-dispatchd abort <name>`（监工下令） | `ctx.abort()`（stale ctx 时静默忽略） |
 
 要点：
 
-- **轮询必须常驻**。工具在飞时它是唯一能下发 `abort` 的路径；agent 空闲时它是唯一能下发 `nudge` 的路径。
-- **自动 nudge 只做一次**：`nudgedAt` 落账，避免每 tick 重复催。
-- **`hung` 不走 nudge**：那是 `abort` 的事，催一个卡在 `await` 里的 agent 没有意义。
+- **轮询必须常驻**。这是 `abort` 唯一能到达进程内的路径。
 - 人应答走 `POST /api/tasks/:name/answer`，落到同一条命令通道，不另开一条路。
 
 未做：
