@@ -1,15 +1,6 @@
-// 调度循环：只读台账，不碰 agent。
-// 三段式：确定性检测 → 交给监工判断 → 累计怀疑升级。
-import {
-	HUNG_MS,
-	STALE_MS,
-	NUDGE_MS,
-	AUTO_ABORT,
-	SUPERVISOR,
-	ESCALATE_AFTER,
-	BLOCK_WINDOW_MS,
-} from "./config.js";
-import { buildReviewRequest, shouldAskSupervisor } from "./supervisor.js";
+// 调度循环：只读台账，只记账，不做任何处置。
+// 杀不杀由监工（或人）用 CLI 决定；调度台自己永远不动手。
+import { HUNG_MS, STALE_MS } from "./config.js";
 
 /**
  * 纯判定：给定任务与阈值，返回应该改成什么。不改返回 null。
@@ -35,106 +26,28 @@ export function classify(task, nowMs, { hungMs = HUNG_MS, staleMs = STALE_MS } =
 	return null;
 }
 
-export const NUDGE_BODY = [
-	"你上一轮结束时没有给出 RESULT。",
-	"补一行机器可读的结论，不要解释：",
-	"RESULT: DONE",
-	'RESULT: BLOCKED kind=human_decision q="需要我决定什么"',
-].join("\n");
-
-export function createRouter(store, options = {}) {
-	const {
-		hungMs = HUNG_MS,
-		staleMs = STALE_MS,
-		nudgeMs = NUDGE_MS,
-		autoAbort = AUTO_ABORT,
-		supervisor = SUPERVISOR,
-		escalateAfter = ESCALATE_AFTER,
-		blockWindowMs = BLOCK_WINDOW_MS,
-		onAction = () => {},
-		log = console.log,
-	} = options;
-
-	function doAbort(task, nowMs, actions, why) {
-		if (!autoAbort) return;
-		if (task.abortedAt) return;
-		onAction({ name: task.name, action: "abort" });
-		store.upsert(task.name, { abortedAt: nowMs });
-		actions.push({ name: task.name, kind: "abort", why });
-		log(`[abort] ${task.name} hung（${why}），已下发 abort`);
-	}
-
-	function maybeNudge(task, nowMs, actions) {
-		if (task.blocker?.kind !== "semantic") return;
-		if (task.nudgedAt) return;
-		if (nowMs - (task.blocker.since || 0) < nudgeMs) return;
-		onAction({ name: task.name, action: "nudge", body: NUDGE_BODY });
-		store.upsert(task.name, { nudgedAt: nowMs });
-		actions.push({ name: task.name, kind: "nudge" });
-		log(`[nudge] ${task.name} semantic 阻塞超过 ${Math.round(nudgeMs / 1000)}s`);
-	}
-
-	function askSupervisor(task, nowMs, actions) {
-		onAction({
-			name: task.name,
-			action: "review",
-			supervisor,
-			body: buildReviewRequest(task, { escalateAfter, windowMs: blockWindowMs, now: nowMs }),
-		});
-		store.setJudging(task.name, nowMs);
-		actions.push({ name: task.name, kind: "review" });
-		log(`[review] ${task.name} → 监工 ${supervisor}`);
-	}
-
+export function createRouter(store, { hungMs = HUNG_MS, staleMs = STALE_MS, log = console.log } = {}) {
 	function tick(nowMs = Date.now()) {
 		const actions = [];
 		for (const task of store.list()) {
 			const verdict = classify(task, nowMs, { hungMs, staleMs });
-			let t = task;
+			if (!verdict) continue;
 
-			if (verdict) {
-				const same = task.state === "blocked" && task.blocker?.kind === verdict.kind;
-				if (!same) {
-					// 同一类阻塞：不重复记账，避免 attempts 虚增
-					store.setState(task.name, "blocked", { kind: verdict.kind, question: verdict.question, since: nowMs });
-					store.addBlock(task.name, {
-						at: nowMs,
-						kind: verdict.kind,
-						tool: task.tool?.name || "",
-						question: verdict.question,
-					});
-					actions.push({ name: task.name, ...verdict });
-					log(`[blocked] ${task.name} kind=${verdict.kind} ${verdict.question}`);
-					t = store.get(task.name) || task;
-				}
-			}
+			// 同一类阻塞：不重复记账
+			const same = task.state === "blocked" && task.blocker?.kind === verdict.kind;
+			if (same) continue;
 
-			if (t.state !== "blocked" || !t.blocker) continue;
-
-			if (t.blocker.kind === "semantic") {
-				maybeNudge(t, nowMs, actions);
-				continue;
-			}
-			if (t.blocker.kind !== "hung") continue;
-
-			// 监工已经判过：只有 abort 才动手，keep/notify 就放过
-			if (t.judged) {
-				if (t.judged.decision === "abort") doAbort(t, nowMs, actions, "judge-abort");
-				continue;
-			}
-
-			const ask = shouldAskSupervisor(t, { supervisor, escalateAfter });
-			if (ask.ask) {
-				askSupervisor(t, nowMs, actions);
-				continue;
-			}
-			// 已经问过、还没回：一直等。不做超时兜底——监工慢不等于该杀。
-			if (ask.reason === "waiting") continue;
-			// 其余：没配监工 / 反复阻塞 / 监工自己卡住
-			doAbort(t, nowMs, actions, ask.reason);
+			store.setState(task.name, "blocked", { kind: verdict.kind, question: verdict.question, since: nowMs });
+			store.addBlock(task.name, {
+				at: nowMs,
+				kind: verdict.kind,
+				tool: task.tool?.name || "",
+				question: verdict.question,
+			});
+			actions.push({ name: task.name, ...verdict });
+			log(`[blocked] ${task.name} kind=${verdict.kind} ${verdict.question}`);
 		}
 		return actions;
 	}
-
 	return { tick };
 }

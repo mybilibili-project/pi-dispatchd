@@ -3,18 +3,8 @@ import { Store } from "./store.js";
 import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
-import {
-	DATA_DIR,
-	HOST,
-	PORT,
-	TICK_MS,
-	HUNG_MS,
-	STALE_MS,
-	NUDGE_MS,
-	SUPERVISOR,
-	ESCALATE_AFTER,
-	SELF_URL,
-} from "./config.js";
+import { buildReview } from "./supervisor.js";
+import { DATA_DIR, HOST, PORT, TICK_MS, HUNG_MS, STALE_MS, SELF_URL } from "./config.js";
 
 const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
 
@@ -26,17 +16,23 @@ function fmtDur(ms) {
 	return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-function printStatus(store) {
-	const tasks = store.list();
+function printTable(tasks) {
 	if (!tasks.length) {
-		console.log("台账为空。等 agent 上报。");
+		console.log("没有需要看的会话。");
 		return;
 	}
 	const now = Date.now();
-	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 9), pad("SINCE", 10), "CWD");
+	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 9), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
 	for (const t of tasks) {
 		const since = t.blocker ? fmtDur(now - t.blocker.since) : fmtDur(now - t.updatedAt);
-		console.log(pad(t.name, 18), pad(t.state, 9), pad(t.blocker?.kind || "-", 9), pad(since, 10), t.cwd || "-");
+		console.log(
+			pad(t.name, 18),
+			pad(t.state, 9),
+			pad(t.blocker?.kind || "-", 9),
+			pad(since, 10),
+			pad((t.blocks || []).length, 7),
+			t.cwd || "-",
+		);
 	}
 }
 
@@ -53,25 +49,12 @@ async function serve() {
 	const store = new Store(DATA_DIR);
 	const queue = new CommandQueue();
 	const server = createServer({ store, commands: queue });
-	const router = createRouter(store, {
-		hungMs: HUNG_MS,
-		staleMs: STALE_MS,
-		nudgeMs: NUDGE_MS,
-		supervisor: SUPERVISOR,
-		escalateAfter: ESCALATE_AFTER,
-		onAction: (a) => {
-			// 审查请求发给监工；其余命令发给目标会话
-			if (a.action === "review") queue.push(a.supervisor, { action: "nudge", body: a.body });
-			else queue.push(a.name, { action: a.action, body: a.body });
-		},
-	});
+	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS });
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
-	console.log(`agent-dispatchd 监听 http://${HOST}:${PORT}`);
-	console.log(
-		`台账 ${store.file}  hung=${fmtDur(HUNG_MS)} stale=${fmtDur(STALE_MS)} nudge=${fmtDur(NUDGE_MS)} tick=${TICK_MS}ms`,
-	);
-	console.log(SUPERVISOR ? `监工 ${SUPERVISOR}（第 ${ESCALATE_AFTER} 次直接中止）` : "监工 未配置（hung 直接 abort）");
+	console.log(`pi-dispatchd 监听 http://${HOST}:${PORT}`);
+	console.log(`台账 ${store.file}  hung=${fmtDur(HUNG_MS)} stale=${fmtDur(STALE_MS)} tick=${TICK_MS}ms`);
+	console.log("只记账，不动手。杀不杀由监工用 `pi-dispatchd abort <name>` 决定。");
 
 	const timer = setInterval(() => {
 		try {
@@ -96,38 +79,48 @@ const store = new Store(DATA_DIR);
 if (cmd === "serve") {
 	await serve();
 } else if (cmd === "status") {
-	printStatus(store);
-} else if (cmd === "tasks") {
+	printTable(store.list());
+} else if (cmd === "blocked") {
+	printTable(store.list().filter((t) => t.state === "blocked"));
+} else if (cmd === "list") {
 	console.log(JSON.stringify(store.list(), null, 2));
-} else if (cmd === "task") {
+} else if (cmd === "show") {
 	const t = store.get(args[0]);
 	if (!t) {
 		console.error(`没有 ${args[0]}`);
 		process.exit(1);
 	}
 	console.log(JSON.stringify(t, null, 2));
-} else if (cmd === "tick") {
-	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS, nudgeMs: NUDGE_MS });
-	const actions = router.tick();
-	if (!actions.length) console.log("没有需要处理的任务。");
+} else if (cmd === "review") {
+	const t = store.get(args[0]);
+	if (!t) {
+		console.error(`没有 ${args[0]}`);
+		process.exit(1);
+	}
+	console.log(buildReview(t));
 } else if (cmd === "abort") {
 	const name = args[0];
 	if (!name) {
-		console.error("用法: agent-dispatchd abort <name>");
+		console.error("用法: pi-dispatchd abort <name>");
 		process.exit(1);
 	}
-	const r = await daemonPost(`/api/tasks/${encodeURIComponent(name)}/abort`, {});
-	console.log(JSON.stringify(r.json));
-} else if (cmd === "answer") {
+	console.log(JSON.stringify(await daemonPost(`/api/tasks/${encodeURIComponent(name)}/abort`, {})));
+} else if (cmd === "keep" || cmd === "notify") {
 	const [name, ...rest] = args;
-	const text = rest.join(" ");
-	if (!name || !text) {
-		console.error("用法: agent-dispatchd answer <name> <文本>");
+	if (!name) {
+		console.error(`用法: pi-dispatchd ${cmd} <name> "原因"`);
 		process.exit(1);
 	}
-	const r = await daemonPost(`/api/tasks/${encodeURIComponent(name)}/answer`, { body: text });
-	console.log(JSON.stringify(r.json));
+	console.log(
+		JSON.stringify(
+			await daemonPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") }),
+		),
+	);
+} else if (cmd === "tick") {
+	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS });
+	const actions = router.tick();
+	if (!actions.length) console.log("没有需要处理的任务。");
 } else {
-	console.log("用法: agent-dispatchd <serve|status|tasks|task <name>|tick|abort <name>|answer <name> <文本>>");
+	console.log(`用法: pi-dispatchd <serve|status|blocked|list|show <name>|review <name>|abort <name>|keep <name> "原因"|notify <name> "原因"|tick>`);
 	process.exit(1);
 }

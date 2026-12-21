@@ -74,30 +74,6 @@ describe("pi 扩展 → 调度台", () => {
 		);
 	});
 
-	test("人应答 → nudge → pi.sendMessage 带 triggerTurn/followUp", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-n1";
-		process.env.DISPATCHD_POLL_MS = "30";
-		const plugin = await load();
-		const fake = makeFakePi();
-		plugin(fake.pi);
-
-		await fake.fire("session_start");
-		await waitFor(
-			async () => (await get(d.base, "/api/tasks/pi-n1")).status === 200,
-			{ label: "task up" },
-		);
-
-		const r = await post(d.base, "/api/tasks/pi-n1/answer", { body: "用 A 方案，别碰旧接口" });
-		assert.equal(r.json.ok, true);
-
-		await waitFor(() => fake.sent.length > 0, { label: "nudge delivered" });
-		assert.equal(fake.sent.length, 1);
-		assert.equal(fake.sent[0].msg.content, "用 A 方案，别碰旧接口");
-		assert.equal(fake.sent[0].msg.customType, "dispatchd");
-		assert.deepEqual(fake.sent[0].opts, { triggerTurn: true, deliverAs: "followUp" });
-	});
-
 	test("settled + RESULT: DONE → done", async () => {
 		process.env.DISPATCHD_URL = d.base;
 		process.env.DISPATCHD_NAME = "pi-s3";

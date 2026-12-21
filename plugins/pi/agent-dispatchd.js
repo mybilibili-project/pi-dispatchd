@@ -1,8 +1,9 @@
 /**
- * agent-dispatchd —— pi 扩展：把会话状态推给调度台，并接收调度台的命令。
+ * agent-dispatchd —— pi 扩展：只上报状态，只执行 abort。
+ * 判断权不在插件、也不在调度台，而在监工（用 CLI 下令）。
  *
  * 设计约束（见 DESIGN.md）：
- * - 只上报状态、只执行 abort/nudge；不修改任何请求行为
+ * - 只上报状态、只执行 abort；不往会话里塞任何消息，不改请求行为
  * - 任何 handler 失败都不能弄坏 pi（全 try/catch）
  * - 闭包不捕获 ctx：用模块级 liveCtx，防 stale ctx 崩溃（pi-retry-kit 2026-11-07 事故）
  *
@@ -80,16 +81,6 @@ export default function (pi) {
 					// stale ctx：忽略。宁可漏杀一次，也不能弄崩 pi。
 				}
 				continue;
-			}
-			if (c.action === "nudge" && c.body) {
-				try {
-					pi.sendMessage(
-						{ customType: "dispatchd", display: true, content: String(c.body) },
-						{ triggerTurn: true, deliverAs: "followUp" },
-					);
-				} catch {
-					// 注入失败：忽略
-				}
 			}
 		}
 	}

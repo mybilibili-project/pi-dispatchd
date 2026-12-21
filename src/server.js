@@ -25,8 +25,6 @@ const readBody = (req, limit = 1_000_000) =>
 	});
 
 export function createServer({ store, log = console.error, commands = new CommandQueue() } = {}) {
-	const drain = (name) => commands.drain(name);
-
 	const server = http.createServer(async (req, res) => {
 		const url = new URL(req.url, "http://localhost");
 		const p = url.pathname;
@@ -35,33 +33,33 @@ export function createServer({ store, log = console.error, commands = new Comman
 			return json(res, 200, { ok: true, tasks: store.list().length });
 		}
 
+		// pi 扩展上报（只读：只写台账，不回传任何指令）
 		if (req.method === "POST" && p === "/api/report") {
 			try {
 				const body = JSON.parse(await readBody(req));
 				const task = ingest(store, body);
-				return json(res, 200, {
-					ok: true,
-					task: { name: task.name, state: task.state },
-					commands: drain(task.name),
-				});
+				return json(res, 200, { ok: true, task: { name: task.name, state: task.state } });
 			} catch (e) {
 				log("[report] " + (e?.message || e));
 				return json(res, 400, { ok: false, error: String(e?.message || e) });
 			}
 		}
 
+		// 扩展取命令（目前只有 abort）
 		if (req.method === "GET" && p === "/api/commands") {
 			const name = url.searchParams.get("name") || "";
-			return json(res, 200, { commands: drain(name) });
+			return json(res, 200, { commands: commands.drain(name) });
 		}
 
+		// 中止：只有人 / 监工通过 CLI 才会打到这里
 		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/abort$/.test(p)) {
 			const name = decodeURIComponent(p.split("/")[3]);
 			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
 			return json(res, 200, { ok: true, queued: commands.push(name, { action: "abort" }) });
 		}
 
-		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/answer$/.test(p)) {
+		// 监工判断：keep / notify（abort 走上一条）
+		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/judge$/.test(p)) {
 			const name = decodeURIComponent(p.split("/")[3]);
 			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
 			let body = {};
@@ -70,31 +68,11 @@ export function createServer({ store, log = console.error, commands = new Comman
 			} catch {
 				body = {};
 			}
-			const text = String(body.body || "").trim();
-			if (!text) return json(res, 400, { ok: false, error: "body required" });
-			return json(res, 200, { ok: true, queued: commands.push(name, { action: "nudge", body: text }) });
-		}
-
-		if (req.method === "POST" && p === "/api/review") {
-			let body = {};
-			try {
-				body = JSON.parse(await readBody(req));
-			} catch {
-				body = {};
-			}
-			const name = String(body.name || "");
-			if (!name || !store.get(name)) return json(res, 404, { ok: false, error: "unknown task" });
 			const decision = String(body.decision || "");
-			if (!["abort", "keep", "notify"].includes(decision)) {
-				return json(res, 400, { ok: false, error: "decision must be abort|keep|notify" });
+			if (!["keep", "notify"].includes(decision)) {
+				return json(res, 400, { ok: false, error: "decision must be keep|notify (abort 用 /abort)" });
 			}
-			store.setJudged(name, {
-				decision,
-				reason: String(body.reason || ""),
-				at: Date.now(),
-				by: String(body.by || "supervisor"),
-			});
-			if (decision === "abort") commands.push(name, { action: "abort" });
+			store.setJudged(name, { decision, reason: String(body.reason || ""), at: Date.now(), by: "supervisor" });
 			return json(res, 200, { ok: true, name, decision });
 		}
 

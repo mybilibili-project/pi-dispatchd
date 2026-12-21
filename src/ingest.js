@@ -42,9 +42,16 @@ export function ingest(store, report, nowMs = Date.now()) {
 			patch.tool = { name: report.toolName || "?", toolCallId: report.toolCallId || "", startedAt: nowMs };
 			break;
 
-		case "tool_end":
+		case "tool_end": {
 			patch.tool = null;
+			// 工具结束 = 卡死解除；否则会永远停在 blocked
+			const cur = store.get(name);
+			if (cur?.state === "blocked" && cur.blocker?.kind === "hung") {
+				patch.state = "running";
+				patch.blocker = null;
+			}
 			break;
+		}
 
 		case "ui_prompt_start":
 			patch.state = "blocked";
