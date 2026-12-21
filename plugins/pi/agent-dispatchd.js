@@ -48,7 +48,7 @@ export default function (pi) {
 
 	/**
 	 * 命令通道：常驻轮询。工具在飞时它是唯一能下发 abort 的路径；
-	 * agent 空闲时它是唯一能下发 nudge 的路径。
+	 * 唯一用途：让监工下令的 abort 能到达这个进程。
 	 */
 	function startPoll() {
 		if (timer || !name) return;
