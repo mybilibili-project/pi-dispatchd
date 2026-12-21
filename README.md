@@ -1,6 +1,8 @@
 # agent-dispatchd
 
 > 全机 Agent 调度员 —— 这台机器上所有注册进系统的 agent，谁在干活、谁卡死、谁该派活。
+>
+> **单机监管，不组网。** 跨机连接是 [agentlink](https://github.com/shennian-playground/agentlink) 的事，这里不掺和。
 
 设计与源码查证记录见 [DESIGN.md](DESIGN.md)。
 

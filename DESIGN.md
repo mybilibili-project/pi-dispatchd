@@ -5,6 +5,28 @@
 
 ---
 
+## 0. 边界：只做本机
+
+**单机监管，不组网。**
+
+| | agentlink | agent-dispatchd |
+|---|---|---|
+| 定位 | link —— 连接器，可组网、跨网 | 本机监管 |
+| 地址 | `node/name` 跨机 | 纯 `name`，不出本机 |
+| 传输 | relay + 待投队列 + 跨机 Go 中转 | 无 relay，只有本机 HTTP（绑 127.0.0.1） |
+| 鉴权 | 集群共享密钥 | 无（只监听回环） |
+| 能力 | 传话，尽力而为 | 控制，进程内生效 |
+
+明确不做：
+
+- 跨机地址、集群密钥、远程桥
+- 在线 / 心跳 / 未读集（agentlink 已废弃，不复活）
+- 调度员之间互相发现
+
+**可以抄 agentlink 的代码，但不抄它的拓扑。** 抄：测试沙箱、插件注入实现（claude hooks / codex queue / opencode server / dsh rpc）、原子写、面板结构。不抄：relay、`node/` 前缀、跨机语义。
+
+---
+
 ## 1. 定位
 
 **不是守卫，是调度员。**
@@ -218,6 +240,6 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 未做：
 
-- 跨 agent 派活（`agentlink` 的 `send_message` 通道，`AGENTLINK_URL` 已预留）
+- 跨 agent 派活（本机内换 owner，走同一条命令通道；不引入 relay）
 - 面板
 - claude / codex / dsh / opencode 适配器

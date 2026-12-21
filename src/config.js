@@ -13,8 +13,5 @@ export const NUDGE_MS = Number(process.env.DISPATCHD_NUDGE_MS || 120_000);
 /** 调度循环间隔 */
 export const TICK_MS = Number(process.env.DISPATCHD_TICK_MS || 5_000);
 
-/** agentlink relay 地址；用于跨 agent 派活（暂未启用） */
-export const AGENTLINK_URL = process.env.DISPATCHD_AGENTLINK || "http://127.0.0.1:7777";
-
 /** 调度台自己的地址，CLI 用来下发命令 */
 export const SELF_URL = process.env.DISPATCHD_URL || `http://${HOST}:${PORT}`;
