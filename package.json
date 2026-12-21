@@ -1,0 +1,25 @@
+{
+  "name": "agent-dispatchd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "全机 Agent 调度员：谁在干活、谁卡死、谁该派活。",
+  "bin": {
+    "agent-dispatchd": "src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "serve": "node src/index.js serve",
+    "status": "node src/index.js status",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "agent",
+    "dispatcher",
+    "supervisor",
+    "pi"
+  ],
+  "license": "MIT"
+}

@@ -4,9 +4,61 @@
 
 设计与源码查证记录见 [DESIGN.md](DESIGN.md)。
 
+## 快速开始
+
 ```bash
-node src/index.js serve          # 起调度台
-node src/index.js status         # 看台账
+node src/index.js serve        # 起调度台（默认 127.0.0.1:7788）
+node src/index.js status       # 看台账
+node src/index.js tasks        # 全量 JSON
+node src/index.js task <name>  # 单任务详情
+node src/index.js tick         # 手动跑一次判定
+```
+
+pi 扩展：
+
+```bash
+cp plugins/pi/agent-dispatchd.js ~/.pi/agent/extensions/
+DISPATCHD_NAME=pi-a pi          # 或写进环境变量
+```
+
+## 它怎么判断
+
+| 阻塞类型 | 谁发现 | 判定 |
+|---|---|---|
+| `human` | 扩展 | `ui_prompt_start` 时标记 |
+| `semantic` | 扩展 | `agent_settled` 时没有 `RESULT: DONE` |
+| `hung` | 调度台 | `tool_execution_start` 后超过 `HUNG_MS` 没有 `tool_execution_end` |
+| `stuck` | 调度台 | 整轮超过 `STALE_MS` 没有任何事件 |
+
+调度台只读台账，不轮询 agent。
+
+## 阈值
+
+| 环境变量 | 默认 | 含义 |
+|---|---|---|
+| `DISPATCHD_HUNG_MS` | `120000` | 工具挂死阈值（2 分钟） |
+| `DISPATCHD_STALE_MS` | `600000` | 整轮停滞阈值（10 分钟） |
+| `DISPATCHD_TICK_MS` | `5000` | 调度循环间隔 |
+| `DISPATCHD_PORT` | `7788` | 监听端口 |
+| `DISPATCHD_DATA` | `./data` | 台账目录 |
+
+## HTTP API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/report` | agent 扩展上报事件 |
+| GET | `/api/tasks` | 全量台账 |
+| GET | `/api/tasks/:name` | 单任务 |
+| POST | `/api/tasks/:name/abort` | 下发 abort（扩展在工具在飞时取走） |
+| GET | `/api/commands?name=` | 扩展取命令 |
+| GET | `/api/events` | SSE |
+| GET | `/healthz` | 健康检查 |
+
+## 测试
+
+```bash
+npm test              # 18 个用例
+bash scripts/smoke.sh # 端到端：模拟工具挂死 → 标记 hung → 下发 abort
 ```
 
 ## 旧代码

@@ -155,3 +155,28 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - `agentline`（mybilibili-project）—— 仓库改造范式：旧代码进 `legacy/*` 分支，master 留新项目
 - `pi-retry-kit`（chentianxiong123）—— 失败分类"只信数字状态码不信文本"；`activeCtx` 模式（闭包不捕获 ctx，防 stale ctx 崩溃）
 - pi 源码 `/mnt/shared/ref-project/agent/pi-agent` —— 事件类型、扩展钩子、计时器
+
+## 9. 实现状态（v0.1，2026-12-21）
+
+已落地：
+
+| 文件 | 职责 |
+|---|---|
+| `src/store.js` | 台账，单文件原子写（tmp + rename） |
+| `src/ingest.js` | 上报 → 台账，含 `RESULT:` 解析 |
+| `src/router.js` | 判定 hung / stuck，写回台账 |
+| `src/server.js` | HTTP API + SSE + abort 命令通道 |
+| `src/index.js` | CLI：serve / status / tasks / task / tick |
+| `plugins/pi/agent-dispatchd.js` | pi 扩展：上报；工具在飞时轮询 abort |
+
+验证：
+
+- `npm test` —— 18 个用例通过（ingest / router / server）
+- `bash scripts/smoke.sh` —— 端到端复现截图里 `sleep 1; grep` 挂死场景，标记 `hung`，下发 `abort`
+
+未做：
+
+- 面板
+- 跨 agent 适配器（claude / codex / dsh / opencode）
+- 人应答回流（`human` 阻塞目前只记录，不推给人）
+- 自动 nudge（`semantic` 阻塞目前只记录，不触发 `continue: true`）
