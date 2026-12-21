@@ -30,9 +30,11 @@ export default function (pi) {
 	let liveCtx = null;
 	let lastText = "";
 	let timer = null;
+	// 监工会话自身不受监管：不报、不轮询、不接命令
+	const supervised = name && name === (process.env.DISPATCHD_SUPERVISOR || "");
 
 	async function report(payload) {
-		if (!name) return;
+		if (!name || supervised) return;
 		try {
 			const res = await fetch(`${BASE}/api/report`, {
 				method: "POST",
@@ -51,7 +53,7 @@ export default function (pi) {
 	 * 唯一用途：让监工下令的 abort 能到达这个进程。
 	 */
 	function startPoll() {
-		if (timer || !name) return;
+		if (timer || !name || supervised) return;
 		timer = setInterval(async () => {
 			try {
 				const res = await fetch(`${BASE}/api/commands?name=${encodeURIComponent(name)}`);

@@ -28,6 +28,7 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 | 命令 | 作用 |
 |---|---|
 | `status` | 全部会话表格 |
+| `watch [秒]` | **等新异常**（长轮询，监工主循环用） |
 | `blocked` | 只看 blocked |
 | `list` | 全量 JSON |
 | `show <name>` | 单任务 JSON |
@@ -87,6 +88,7 @@ cp plugins/pi/agent-dispatchd.js ~/.pi/agent/extensions/pi-dispatchd.js
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/report` | 扩展上报事件（只写台账） |
+| GET | `/api/anomalies?since=&wait=` | 异常长轮询（监工用） |
 | GET | `/api/tasks` | 全量台账 |
 | GET | `/api/tasks/:name` | 单任务 |
 | POST | `/api/tasks/:name/abort` | 中止（CLI 调用） |
@@ -98,7 +100,7 @@ cp plugins/pi/agent-dispatchd.js ~/.pi/agent/extensions/pi-dispatchd.js
 ## 测试
 
 ```bash
-npm test              # 47 个用例
+npm test              # 50 个用例
 bash scripts/smoke.sh # 端到端：模拟挂死 → 标记 hung → 人工 abort
 ```
 
@@ -107,6 +109,7 @@ bash scripts/smoke.sh # 端到端：模拟挂死 → 标记 hung → 人工 abor
 | `test/ingest.test.js` | 上报转台账、`RESULT:` 解析、工具起停 |
 | `test/router.test.js` | `hung` / `stuck` 判定 |
 | `test/supervisor.test.js` | 只记账不处置、review 材料、abort/keep/notify |
+| `test/anomalies.test.js` | 异常序号、长轮询、游标 |
 | `test/server.test.js` | HTTP API、坏 body、healthz |
 | `test/commands.test.js` | 命令队列 |
 | `test/store-sandbox.test.js` | 持久化、损坏恢复、原子写 |

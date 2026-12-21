@@ -25,6 +25,13 @@ const readBody = (req, limit = 1_000_000) =>
 	});
 
 export function createServer({ store, log = console.error, commands = new CommandQueue() } = {}) {
+	/** 异常流水（内存，重启清空）。只给监工读，不推给任何人。 */
+	const anomalies = [];
+	store.on("anomaly", (a) => {
+		anomalies.push(a);
+		if (anomalies.length > 500) anomalies.shift();
+	});
+
 	const server = http.createServer(async (req, res) => {
 		const url = new URL(req.url, "http://localhost");
 		const p = url.pathname;
@@ -43,6 +50,35 @@ export function createServer({ store, log = console.error, commands = new Comman
 				log("[report] " + (e?.message || e));
 				return json(res, 400, { ok: false, error: String(e?.message || e) });
 			}
+		}
+
+		// 监工长轮询：等新的异常。只读，不改任何东西。
+		if (req.method === "GET" && p === "/api/anomalies") {
+			const since = Number(url.searchParams.get("since") || 0);
+			const wait = Math.min(Math.max(Number(url.searchParams.get("wait") || 0), 0), 300);
+			const take = () => anomalies.filter((a) => a.seq > since);
+
+			const existing = take();
+			if (existing.length || wait === 0) return json(res, 200, { anomalies: existing });
+
+			const list = await new Promise((resolve) => {
+				const timer = setTimeout(() => {
+					store.off("anomaly", onAnomaly);
+					resolve([]);
+				}, wait * 1000);
+				const onAnomaly = (a) => {
+					if (a.seq <= since) return;
+					clearTimeout(timer);
+					store.off("anomaly", onAnomaly);
+					resolve(take());
+				};
+				store.on("anomaly", onAnomaly);
+				req.on("close", () => {
+					clearTimeout(timer);
+					store.off("anomaly", onAnomaly);
+				});
+			});
+			return json(res, 200, { anomalies: list });
 		}
 
 		// 扩展取命令（目前只有 abort）

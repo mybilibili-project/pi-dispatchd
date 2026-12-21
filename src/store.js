@@ -16,6 +16,7 @@ export class Store extends EventEmitter {
 		fs.mkdirSync(dir, { recursive: true });
 		this.file = path.join(dir, "tasks.json");
 		this.tasks = new Map();
+		this.seq = 0;
 		this.load();
 	}
 
@@ -116,5 +117,11 @@ export class Store extends EventEmitter {
 		this.save();
 		this.emit("task", t);
 		return t;
+	}
+
+	/** 异常序号：监工用 watch 长轮询时靠它做游标 */
+	nextSeq() {
+		this.seq += 1;
+		return this.seq;
 	}
 }

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
 import { Store } from "./store.js";
 import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
@@ -116,11 +118,42 @@ if (cmd === "serve") {
 			await daemonPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") }),
 		),
 	);
+} else if (cmd === "watch") {
+	const cursorFile = path.join(DATA_DIR, "watch-cursor");
+	let since = 0;
+	try {
+		since = Number(fs.readFileSync(cursorFile, "utf8").trim() || 0);
+	} catch {
+		since = 0;
+	}
+	const wait = Math.min(Math.max(Number(args[0] || 20), 0), 300);
+
+	let anomalies = [];
+	try {
+		const res = await fetch(`${SELF_URL.replace(/\/+$/, "")}/api/anomalies?since=${since}&wait=${wait}`);
+		anomalies = (await res.json()).anomalies || [];
+	} catch (e) {
+		console.error(`调度台没起（${SELF_URL}）：${e?.message || e}`);
+		process.exit(2);
+	}
+
+	if (!anomalies.length) {
+		console.log(`(无新异常，等了 ${wait}s)`);
+	} else {
+		for (const a of anomalies) {
+			console.log(`\n━━━ 异常 #${a.seq}  ${a.name}  ${a.kind} ━━━`);
+			const t = store.get(a.name);
+			console.log(t ? buildReview(t) : JSON.stringify(a, null, 2));
+		}
+		fs.writeFileSync(cursorFile, String(anomalies[anomalies.length - 1].seq));
+	}
 } else if (cmd === "tick") {
 	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS });
 	const actions = router.tick();
 	if (!actions.length) console.log("没有需要处理的任务。");
 } else {
-	console.log(`用法: pi-dispatchd <serve|status|blocked|list|show <name>|review <name>|abort <name>|keep <name> "原因"|notify <name> "原因"|tick>`);
+	console.log(
+		"用法: pi-dispatchd <serve|status|blocked|watch [秒]|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
+	);
 	process.exit(1);
 }

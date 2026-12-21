@@ -44,8 +44,17 @@ export function createRouter(store, { hungMs = HUNG_MS, staleMs = STALE_MS, log 
 				tool: task.tool?.name || "",
 				question: verdict.question,
 			});
-			actions.push({ name: task.name, ...verdict });
-			log(`[blocked] ${task.name} kind=${verdict.kind} ${verdict.question}`);
+			const anomaly = {
+				seq: store.nextSeq(),
+				name: task.name,
+				kind: verdict.kind,
+				question: verdict.question,
+				at: nowMs,
+			};
+			// 只广播，不处置。监工用 watch 长轮询取走。
+			store.emit("anomaly", anomaly);
+			actions.push(anomaly);
+			log(`[anomaly] #${anomaly.seq} ${task.name} kind=${verdict.kind} ${verdict.question}`);
 		}
 		return actions;
 	}
