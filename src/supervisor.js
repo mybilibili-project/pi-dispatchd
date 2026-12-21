@@ -7,11 +7,11 @@ export function buildReview(task, { now = Date.now() } = {}) {
 		`sessionFile: ${task.sessionFile || "(未知)"}`,
 		`cwd: ${task.cwd || "-"}`,
 		`状态: ${task.state}`,
-		`阻塞: ${task.blocker?.kind || "-"} ${task.blocker?.question || ""}`,
+		`问题: ${task.blocker?.kind || "-"}  ${task.blocker?.detail || ""}`,
 		`已阻塞: ${blockedSecs}s`,
 		`历史阻塞: ${blocks.length} 次`,
 		blocks.length
-			? `  最近: ${blocks.slice(-5).map((b) => `${b.tool || b.kind}@${new Date(b.at).toLocaleTimeString()}`).join(", ")}`
+			? `  最近: ${blocks.slice(-5).map((b) => `${b.detail || b.kind}@${new Date(b.at).toLocaleTimeString()}`).join("; ")}`
 			: "",
 		task.judged ? `上次判断: ${task.judged.decision} —— ${task.judged.reason || ""}` : "上次判断: 无",
 		"",

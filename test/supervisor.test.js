@@ -10,19 +10,19 @@ import { bootDaemon, post, get } from "./helpers/server.js";
 
 const boot = () => {
 	const store = new Store(makeTempDir("dispatchd-pass-"));
-	const router = createRouter(store, { hungMs: 1000, staleMs: 1e9, log: () => {} });
+	const router = createRouter(store, { hungMs: 1000, log: () => {} });
 	return { store, router };
 };
 
 describe("调度台只记账，不处置", () => {
-	test("hung 只标记 blocked，不 abort、不下发命令", () => {
+	test("工具卡住只标记 blocked，不 abort、不下发命令", () => {
 		const { store, router } = boot();
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
 		router.tick(5000);
 
 		const t = store.get("pi-a");
 		assert.equal(t.state, "blocked");
-		assert.equal(t.blocker.kind, "hung");
+		assert.equal(t.blocker.kind, "tool-stuck");
 		assert.equal(t.blocks.length, 1);
 		assert.equal(t.abortedAt, undefined, "调度台绝不自己 abort");
 	});
@@ -60,8 +60,8 @@ describe("监工材料（review）", () => {
 			{ name: "pi-a", event: "tool_start", toolName: "bash", sessionFile: "/s/a.jsonl", cwd: "/work" },
 			0,
 		);
-		store.setState("pi-a", "blocked", { kind: "hung", question: "工具 bash 已运行 130s 无返回", since: 0 });
-		store.addBlock("pi-a", { at: 1, kind: "hung", tool: "bash" });
+		store.setState("pi-a", "blocked", { kind: "tool-stuck", detail: "工具 bash 已运行 130s 无返回", since: 0 });
+		store.addBlock("pi-a", { at: 1, kind: "tool-stuck", tool: "bash" });
 
 		const text = buildReview(store.get("pi-a"), { now: 130_000 });
 		assert.match(text, /\/s\/a\.jsonl/);

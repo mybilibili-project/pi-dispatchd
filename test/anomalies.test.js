@@ -16,7 +16,7 @@ describe("异常流水", () => {
 			const { json } = await get(d.base, "/api/anomalies?since=0&wait=0");
 			assert.equal(json.anomalies.length, 1);
 			assert.equal(json.anomalies[0].name, "pi-a");
-			assert.equal(json.anomalies[0].kind, "hung");
+			assert.equal(json.anomalies[0].kind, "tool-stuck");
 			assert.ok(json.anomalies[0].seq > 0);
 		} finally {
 			await d.close();

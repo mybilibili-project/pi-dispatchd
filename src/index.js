@@ -6,7 +6,7 @@ import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
 import { buildReview } from "./supervisor.js";
-import { DATA_DIR, HOST, PORT, TICK_MS, HUNG_MS, STALE_MS, SELF_URL } from "./config.js";
+import { DATA_DIR, HOST, PORT, TICK_MS, HUNG_MS, SELF_URL } from "./config.js";
 
 const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
 
@@ -51,11 +51,12 @@ async function serve() {
 	const store = new Store(DATA_DIR);
 	const queue = new CommandQueue();
 	const server = createServer({ store, commands: queue });
-	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS });
+	const router = createRouter(store, { hungMs: HUNG_MS });
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 	console.log(`pi-dispatchd 监听 http://${HOST}:${PORT}`);
-	console.log(`台账 ${store.file}  hung=${fmtDur(HUNG_MS)} stale=${fmtDur(STALE_MS)} tick=${TICK_MS}ms`);
+	console.log(`台账 ${store.file}  工具卡住阈值=${fmtDur(HUNG_MS)} tick=${TICK_MS}ms`);
+	console.log(store.listManaged().length ? `纳入管理: ${store.listManaged().join(", ")}` : "纳入管理: 全部");
 	console.log("只记账，不动手。杀不杀由监工用 `pi-dispatchd abort <name>` 决定。");
 
 	const timer = setInterval(() => {
@@ -118,6 +119,31 @@ if (cmd === "serve") {
 			await daemonPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") }),
 		),
 	);
+} else if (cmd === "manage" || cmd === "unmanage") {
+	const name = args[0];
+	if (!name) {
+		console.error(`用法: pi-dispatchd ${cmd} <name>`);
+		process.exit(1);
+	}
+	let out;
+	try {
+		out = await daemonPost("/api/managed", { name, on: cmd === "manage" });
+	} catch {
+		// 调度台没起：直接写文件，下次启动生效
+		if (cmd === "manage") store.manage(name);
+		else store.unmanage(name);
+		out = { json: { ok: true, names: store.listManaged() } };
+	}
+	console.log(JSON.stringify(out.json));
+} else if (cmd === "managed") {
+	let names;
+	try {
+		const res = await fetch(`${SELF_URL.replace(/\/+$/, "")}/api/managed`);
+		names = (await res.json()).names;
+	} catch {
+		names = store.listManaged();
+	}
+	console.log(names.length ? names.join("\n") : "(未设置白名单：全部纳入管理)");
 } else if (cmd === "watch") {
 	const cursorFile = path.join(DATA_DIR, "watch-cursor");
 	let since = 0;
@@ -148,12 +174,12 @@ if (cmd === "serve") {
 		fs.writeFileSync(cursorFile, String(anomalies[anomalies.length - 1].seq));
 	}
 } else if (cmd === "tick") {
-	const router = createRouter(store, { hungMs: HUNG_MS, staleMs: STALE_MS });
+	const router = createRouter(store, { hungMs: HUNG_MS });
 	const actions = router.tick();
 	if (!actions.length) console.log("没有需要处理的任务。");
 } else {
 	console.log(
-		"用法: pi-dispatchd <serve|status|blocked|watch [秒]|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
+		"用法: pi-dispatchd <serve|status|blocked|watch [秒]|managed|manage <name>|unmanage <name>|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
 	);
 	process.exit(1);
 }

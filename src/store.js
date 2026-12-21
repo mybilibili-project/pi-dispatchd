@@ -17,7 +17,10 @@ export class Store extends EventEmitter {
 		this.file = path.join(dir, "tasks.json");
 		this.tasks = new Map();
 		this.seq = 0;
+		this.managedPath = path.join(dir, "managed.json");
+		this.managed = new Set();
 		this.load();
+		this.loadManaged();
 	}
 
 	load() {
@@ -123,5 +126,42 @@ export class Store extends EventEmitter {
 	nextSeq() {
 		this.seq += 1;
 		return this.seq;
+	}
+
+	// ---- 纳入管理的会话（白名单）----
+	// 空 = 全部纳入；非空 = 只纳入名单里的
+	loadManaged() {
+		try {
+			const raw = JSON.parse(fs.readFileSync(this.managedPath, "utf8"));
+			for (const n of raw.names || []) this.managed.add(String(n));
+		} catch {
+			// 没有文件 = 空名单
+		}
+	}
+
+	saveManaged() {
+		const tmp = this.managedPath + ".tmp";
+		fs.writeFileSync(tmp, JSON.stringify({ names: [...this.managed] }, null, 2));
+		fs.renameSync(tmp, this.managedPath);
+	}
+
+	isManaged(name) {
+		return this.managed.size === 0 || this.managed.has(name);
+	}
+
+	manage(name) {
+		this.managed.add(String(name));
+		this.saveManaged();
+		return this.listManaged();
+	}
+
+	unmanage(name) {
+		this.managed.delete(String(name));
+		this.saveManaged();
+		return this.listManaged();
+	}
+
+	listManaged() {
+		return [...this.managed];
 	}
 }

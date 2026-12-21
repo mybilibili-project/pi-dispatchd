@@ -20,7 +20,7 @@ describe("上报 → 台账", () => {
 	test("工具结束时从 blocked 回到 running", () => {
 		const store = boot();
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
-		store.setState("pi-a", "blocked", { kind: "hung", question: "x", since: 1 });
+		store.setState("pi-a", "blocked", { kind: "tool-stuck", detail: "x", since: 1 });
 
 		ingest(store, { name: "pi-a", event: "tool_end" }, 2000);
 		assert.equal(store.get("pi-a").state, "running");

@@ -6,8 +6,6 @@ export const PORT = Number(process.env.DISPATCHD_PORT || 7788);
 
 /** 工具挂死阈值：tool_execution_start 后多久没有 end 判定 hung */
 export const HUNG_MS = Number(process.env.DISPATCHD_HUNG_MS || 120_000);
-/** 整轮停滞阈值：多久没有任何事件判定 stuck */
-export const STALE_MS = Number(process.env.DISPATCHD_STALE_MS || 600_000);
 /** 调度循环间隔 */
 export const TICK_MS = Number(process.env.DISPATCHD_TICK_MS || 5_000);
 

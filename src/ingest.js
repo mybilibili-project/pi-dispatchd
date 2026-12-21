@@ -3,6 +3,8 @@
 export function ingest(store, report, nowMs = Date.now()) {
 	const name = report?.name;
 	if (!name) throw new Error("name required");
+	// 没纳入管理的会话，一条都不记
+	if (!store.isManaged(name)) return null;
 
 	const patch = {};
 	if (report.cwd) patch.cwd = report.cwd;
@@ -33,7 +35,7 @@ export function ingest(store, report, nowMs = Date.now()) {
 			patch.tool = null;
 			// 工具结束 = 卡死解除；否则会永远停在 blocked
 			const cur = store.get(name);
-			if (cur?.state === "blocked" && cur.blocker?.kind === "hung") {
+			if (cur?.state === "blocked" && cur.blocker?.kind === "tool-stuck") {
 				patch.state = "running";
 				patch.blocker = null;
 			}

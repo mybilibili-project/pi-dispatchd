@@ -45,6 +45,7 @@ export function createServer({ store, log = console.error, commands = new Comman
 			try {
 				const body = JSON.parse(await readBody(req));
 				const task = ingest(store, body);
+				if (!task) return json(res, 200, { ok: true, skipped: "not-managed" });
 				return json(res, 200, { ok: true, task: { name: task.name, state: task.state } });
 			} catch (e) {
 				log("[report] " + (e?.message || e));
@@ -110,6 +111,23 @@ export function createServer({ store, log = console.error, commands = new Comman
 			}
 			store.setJudged(name, { decision, reason: String(body.reason || ""), at: Date.now(), by: "supervisor" });
 			return json(res, 200, { ok: true, name, decision });
+		}
+
+		if (req.method === "GET" && p === "/api/managed") {
+			return json(res, 200, { names: store.listManaged() });
+		}
+
+		if (req.method === "POST" && p === "/api/managed") {
+			let body = {};
+			try {
+				body = JSON.parse(await readBody(req));
+			} catch {
+				body = {};
+			}
+			const name = String(body.name || "").trim();
+			if (!name) return json(res, 400, { ok: false, error: "name required" });
+			const names = body.on === false ? store.unmanage(name) : store.manage(name);
+			return json(res, 200, { ok: true, names });
 		}
 
 		if (req.method === "GET" && p === "/api/tasks") {
