@@ -4,6 +4,7 @@ import net from "node:net";
 import { Store } from "../../src/store.js";
 import { createServer } from "../../src/server.js";
 import { createRouter } from "../../src/router.js";
+import { Settings } from "../../src/settings.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,7 +45,9 @@ export const get = (base, p) =>
  * tickMs > 0 时自动跑调度循环。
  */
 export async function bootDaemon({ hungMs = 120_000, tickMs = 0, managed = [] } = {}) {
-	const store = new Store({ managed });
+	// 测试不落盘：file: null
+	const settings = new Settings({ file: null, initialManaged: managed });
+	const store = new Store({ settings });
 	const router = createRouter(store, { hungMs, log: () => {} });
 	const server = createServer({ store, log: () => {}, onTick: () => router.tick() });
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -64,6 +67,7 @@ export async function bootDaemon({ hungMs = 120_000, tickMs = 0, managed = [] } 
 
 	return {
 		store,
+		settings,
 		server,
 		router,
 		port,

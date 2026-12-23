@@ -1,5 +1,5 @@
 // 台账：全内存。**不落盘** —— 状态是易失的，重启即清空。
-// 白名单同样不落盘：启动时来自环境变量，运行时可经 API 增删。
+// 白名单是配置，不在这里：交给 settings.js（落盘）。
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 
@@ -7,12 +7,12 @@ const rid = (p) => `${p}_${Date.now().toString(36)}_${crypto.randomBytes(4).toSt
 const now = () => Date.now();
 
 export class Store extends EventEmitter {
-	constructor({ managed = [] } = {}) {
+	constructor({ settings = null } = {}) {
 		super();
 		this.setMaxListeners(0);
 		this.tasks = new Map();
 		this.seq = 0;
-		this.managed = new Set((managed || []).map(String));
+		this.settings = settings;
 	}
 
 	/** 按名字取任务；没有就建一个 */
@@ -89,23 +89,20 @@ export class Store extends EventEmitter {
 		return this.seq;
 	}
 
-	// ---- 纳入管理的会话（白名单）----
-	// 空 = 全部纳入；非空 = 只纳入名单里的
+	// ---- 纳入管理（委托给 settings，配置落盘）----
 	isManaged(name) {
-		return this.managed.size === 0 || this.managed.has(name);
+		return this.settings ? this.settings.isManaged(name) : true;
 	}
 
 	manage(name) {
-		this.managed.add(String(name));
-		return this.listManaged();
+		return this.settings ? this.settings.manage(name) : [];
 	}
 
 	unmanage(name) {
-		this.managed.delete(String(name));
-		return this.listManaged();
+		return this.settings ? this.settings.unmanage(name) : [];
 	}
 
 	listManaged() {
-		return [...this.managed];
+		return this.settings ? this.settings.listManaged() : [];
 	}
 }

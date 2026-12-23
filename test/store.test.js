@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Store } from "../src/store.js";
+import { Settings } from "../src/settings.js";
 
 describe("台账：纯内存", () => {
 	test("构造后不在磁盘产生任何文件", () => {
@@ -67,31 +68,33 @@ describe("台账：纯内存", () => {
 	});
 });
 
-describe("白名单：纯内存", () => {
-	test("空名单 = 全部纳入", () => {
+describe("白名单：委托给 settings", () => {
+	test("没有 settings 时全部纳入", () => {
 		const s = new Store();
 		assert.ok(s.isManaged("任何会话"));
 	});
 
 	test("非空名单只纳入名单里的", () => {
-		const s = new Store({ managed: ["pi-a"] });
+		const settings = new Settings({ file: null, initialManaged: ["pi-a"] });
+		const s = new Store({ settings });
 		assert.ok(s.isManaged("pi-a"));
 		assert.ok(!s.isManaged("pi-b"));
 	});
 
-	test("manage / unmanage 只改内存", () => {
-		const s = new Store();
+	test("manage / unmanage 落到 settings", () => {
+		const settings = new Settings({ file: null });
+		const s = new Store({ settings });
 		assert.deepEqual(s.manage("pi-a"), ["pi-a"]);
 		assert.ok(s.isManaged("pi-a"));
 		assert.deepEqual(s.unmanage("pi-a"), []);
-		assert.ok(s.isManaged("pi-a"), "删空后回到「全纳入」，不是「都不管」");
+		assert.ok(s.isManaged("pi-a"), "删空后回到「全纳入」");
 	});
 
-	test("重启不保留白名单", () => {
-		const a = new Store({ managed: ["pi-a"] });
-		a.manage("pi-b");
-		assert.deepEqual(a.listManaged().sort(), ["pi-a", "pi-b"]);
-		const b = new Store();
-		assert.deepEqual(b.listManaged(), [], "新实例从空开始");
+	test("同一个 settings 被新 Store 看到（配置是共享的）", () => {
+		const settings = new Settings({ file: null });
+		const a = new Store({ settings });
+		a.manage("pi-a");
+		const b = new Store({ settings });
+		assert.deepEqual(b.listManaged(), ["pi-a"]);
 	});
 });

@@ -9,7 +9,7 @@
 1. **插件只上报**。不往会话里塞消息、不改请求。
 2. **调度台只记账**。发现问题只写台账，永远不自动处置。
 3. **只有监工能下令中止**。用 CLI，一条命令杀一个会话。
-4. **不落盘**。台账、白名单、问题队列全在内存，重启即清空。
+4. **区分什么该落盘**。台账和问题队列是易失状态 → 内存；白名单是配置 → 落盘。
 
 ## 问题清单
 
@@ -35,13 +35,22 @@ pi-dispatchd manage pi-01a28d3b   # 加一个
 pi-dispatchd unmanage pi-01a28d3b # 去掉
 ```
 
-白名单**不落盘**，只活在这个进程里：
+白名单是**配置**，落盘，重启还在：
+
+```
+~/.pi-dispatchd/config.json      # 默认路径
+```
+
+```bash
+node src/index.js manage pi-01a28d3b     # 写进配置文件
+node src/index.js managed                # 读出来
+```
+
+配置文件不存在时，用 `DISPATCHD_MANAGED` 当初值：
 
 ```bash
 DISPATCHD_MANAGED=pi-01a28d3b,pi-xxx node src/index.js serve
 ```
-
-运行时用 `manage` / `unmanage` 增删，重启就回到启动时那个值。
 
 ## 快速开始
 
@@ -110,7 +119,8 @@ goal 模式是内置的（源自 `pi-goal`，已 vendor 进 `vendor/pi-goal/` �
 | `DISPATCHD_HUNG_MS` | `120000` | 工具卡住阈值 |
 | `DISPATCHD_TICK_MS` | `5000` | 调度循环间隔 |
 | `DISPATCHD_PORT` | `7788` | 监听端口 |
-| `DISPATCHD_MANAGED` | 空 | 白名单，逗号分隔。空 = 全部纳入 |
+| `DISPATCHD_MANAGED` | 空 | 白名单初值（仅当配置文件里没有时使用） |
+| `DISPATCHD_CONFIG` | `~/.pi-dispatchd/config.json` | 配置文件路径 |
 | `DISPATCHD_POLL_MS` | `3000` | 扩展轮询命令间隔 |
 
 ## HTTP API
@@ -123,7 +133,7 @@ goal 模式是内置的（源自 `pi-goal`，已 vendor 进 `vendor/pi-goal/` �
 | POST | `/api/tasks/:name/abort` | 中止 |
 | POST | `/api/tasks/:name/judge` | 记 keep / notify |
 | GET | `/api/anomalies?wait=&peek=` | 问题长轮询（取走即清；`peek=1` 只看不取） |
-| GET/POST | `/api/managed` | 白名单读写（内存） |
+| GET/POST | `/api/managed` | 白名单读写（写配置文件） |
 | POST | `/api/tick` | 手动跑一次判定 |
 | GET | `/api/commands?name=` | 扩展取命令 |
 | GET | `/api/events` | SSE |

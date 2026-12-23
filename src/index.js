@@ -4,6 +4,7 @@ import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
 import { buildReview } from "./supervisor.js";
+import { Settings } from "./settings.js";
 import { HOST, PORT, TICK_MS, HUNG_MS, MANAGED, SELF_URL } from "./config.js";
 
 const BASE = SELF_URL.replace(/\/+$/, "");
@@ -75,7 +76,8 @@ async function apiPost(p, payload) {
 }
 
 async function serve() {
-	const store = new Store({ managed: MANAGED });
+	const settings = new Settings({ initialManaged: MANAGED });
+	const store = new Store({ settings });
 	const queue = new CommandQueue();
 	const router = createRouter(store, { hungMs: HUNG_MS });
 	const server = createServer({ store, commands: queue, onTick: () => router.tick() });
@@ -83,6 +85,7 @@ async function serve() {
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 	console.log(`pi-dispatchd 监听 http://${HOST}:${PORT}`);
 	console.log(`台账：纯内存，不落盘  工具卡住阈值=${fmtDur(HUNG_MS)} tick=${TICK_MS}ms`);
+	console.log(`配置：${settings.file}`);
 	console.log(store.listManaged().length ? `纳入管理: ${store.listManaged().join(", ")}` : "纳入管理: 全部");
 	console.log("只记账，不动手。杀不杀由监工用 `pi-dispatchd abort <name>` 决定。");
 
