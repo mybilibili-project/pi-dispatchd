@@ -1,15 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { Store } from "../src/store.js";
 import { createServer } from "../src/server.js";
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "dispatchd-"));
-
 async function start() {
-	const store = new Store(tmp());
+	const store = new Store();
 	const server = createServer({ store, log: () => {} });
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const base = `http://127.0.0.1:${server.address().port}`;

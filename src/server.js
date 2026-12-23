@@ -24,7 +24,7 @@ const readBody = (req, limit = 1_000_000) =>
 		req.on("error", reject);
 	});
 
-export function createServer({ store, log = console.error, commands = new CommandQueue() } = {}) {
+export function createServer({ store, log = console.error, commands = new CommandQueue(), onTick = null } = {}) {
 	/** 异常流水（内存，重启清空）。只给监工读，不推给任何人。 */
 	const anomalies = [];
 	store.on("anomaly", (a) => {
@@ -53,11 +53,12 @@ export function createServer({ store, log = console.error, commands = new Comman
 			}
 		}
 
-		// 监工长轮询：等新的异常。只读，不改任何东西。
+		// 监工长轮询：取走待处理的问题（claim-on-return，内存队列，不落盘）。
+		// peek=1 只看不取，用于调试。
 		if (req.method === "GET" && p === "/api/anomalies") {
-			const since = Number(url.searchParams.get("since") || 0);
 			const wait = Math.min(Math.max(Number(url.searchParams.get("wait") || 0), 0), 300);
-			const take = () => anomalies.filter((a) => a.seq > since);
+			const peek = url.searchParams.get("peek") === "1";
+			const take = () => (peek ? anomalies.slice() : anomalies.splice(0, anomalies.length));
 
 			const existing = take();
 			if (existing.length || wait === 0) return json(res, 200, { anomalies: existing });
@@ -67,8 +68,7 @@ export function createServer({ store, log = console.error, commands = new Comman
 					store.off("anomaly", onAnomaly);
 					resolve([]);
 				}, wait * 1000);
-				const onAnomaly = (a) => {
-					if (a.seq <= since) return;
+				const onAnomaly = () => {
 					clearTimeout(timer);
 					store.off("anomaly", onAnomaly);
 					resolve(take());
@@ -128,6 +128,16 @@ export function createServer({ store, log = console.error, commands = new Comman
 			if (!name) return json(res, 400, { ok: false, error: "name required" });
 			const names = body.on === false ? store.unmanage(name) : store.manage(name);
 			return json(res, 200, { ok: true, names });
+		}
+
+		// 手动跑一次判定（CLI tick）
+		if (req.method === "POST" && p === "/api/tick") {
+			if (!onTick) return json(res, 503, { ok: false, error: "tick unavailable" });
+			try {
+				return json(res, 200, { ok: true, actions: onTick() });
+			} catch (e) {
+				return json(res, 500, { ok: false, error: String(e?.message || e) });
+			}
 		}
 
 		if (req.method === "GET" && p === "/api/tasks") {

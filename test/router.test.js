@@ -5,10 +5,9 @@ import { Store } from "../src/store.js";
 import { ingest } from "../src/ingest.js";
 import { createRouter, classify } from "../src/router.js";
 import { PROBLEMS, isProblem } from "../src/problems.js";
-import { makeTempDir } from "./helpers/tmp.js";
 
 const boot = () => {
-	const store = new Store(makeTempDir("dispatchd-router-"));
+	const store = new Store();
 	const router = createRouter(store, { hungMs: 1000, log: () => {} });
 	return { store, router };
 };

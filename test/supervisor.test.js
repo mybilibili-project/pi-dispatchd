@@ -5,11 +5,10 @@ import { Store } from "../src/store.js";
 import { ingest } from "../src/ingest.js";
 import { createRouter } from "../src/router.js";
 import { buildReview } from "../src/supervisor.js";
-import { makeTempDir } from "./helpers/tmp.js";
 import { bootDaemon, post, get } from "./helpers/server.js";
 
 const boot = () => {
-	const store = new Store(makeTempDir("dispatchd-pass-"));
+	const store = new Store();
 	const router = createRouter(store, { hungMs: 1000, log: () => {} });
 	return { store, router };
 };
@@ -54,7 +53,7 @@ describe("调度台只记账，不处置", () => {
 
 describe("监工材料（review）", () => {
 	test("含会话文件、历史次数、三条命令", () => {
-		const store = new Store(makeTempDir("dispatchd-pass-"));
+		const store = new Store();
 		ingest(
 			store,
 			{ name: "pi-a", event: "tool_start", toolName: "bash", sessionFile: "/s/a.jsonl", cwd: "/work" },

@@ -1,10 +1,9 @@
-// 测试用启动助手：临时数据目录 + Store + server + router，绑 0 由内核挑端口。
+// 测试用启动助手：纯内存 Store + server + router，绑 0 由内核挑端口。
 // 照搬 agentlink 的 test/helpers/server.js 思路：消灭各测试里的 before/boot 样板。
 import net from "node:net";
 import { Store } from "../../src/store.js";
 import { createServer } from "../../src/server.js";
 import { createRouter } from "../../src/router.js";
-import { makeTempDir } from "./tmp.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,21 +40,15 @@ export const get = (base, p) =>
 	fetch(base + p).then(async (r) => ({ status: r.status, json: await r.json() }));
 
 /**
- * 起一个隔离的调度台。每个测试一个临时目录 + 随机端口，互不干扰。
+ * 起一个隔离的调度台。纯内存台账 + 随机端口，互不干扰。
  * tickMs > 0 时自动跑调度循环。
  */
-export async function bootDaemon({
-	prefix = "dispatchd-test-",
-	hungMs = 120_000,
-	staleMs = 600_000,
-	tickMs = 0,
-} = {}) {
-	const dir = makeTempDir(prefix);
-	const store = new Store(dir);
-	const server = createServer({ store, log: () => {} });
+export async function bootDaemon({ hungMs = 120_000, tickMs = 0, managed = [] } = {}) {
+	const store = new Store({ managed });
+	const router = createRouter(store, { hungMs, log: () => {} });
+	const server = createServer({ store, log: () => {}, onTick: () => router.tick() });
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const port = server.address().port;
-	const router = createRouter(store, { hungMs, staleMs, log: () => {} });
 
 	let timer = null;
 	if (tickMs > 0) {
@@ -70,7 +63,6 @@ export async function bootDaemon({
 	}
 
 	return {
-		dir,
 		store,
 		server,
 		router,

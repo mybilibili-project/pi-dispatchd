@@ -2,9 +2,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { Store } from "../src/store.js";
 import { ingest } from "../src/ingest.js";
-import { makeTempDir } from "./helpers/tmp.js";
 
-const boot = () => new Store(makeTempDir("dispatchd-ingest-"));
+const boot = () => new Store();
 
 describe("上报 → 台账", () => {
 	test("tool_start 记录起始时间，tool_end 清掉", () => {
