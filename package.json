@@ -1,11 +1,11 @@
 {
-  "name": "pi-dispatchd",
+  "name": "pi-supervisor",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "pi 的本机调度员：谁在干活、谁卡死、谁该派活。",
   "bin": {
-    "pi-dispatchd": "src/index.js"
+    "pi-supervisor": "src/index.js"
   },
   "engines": {
     "node": ">=20"

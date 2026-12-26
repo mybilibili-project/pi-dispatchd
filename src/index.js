@@ -83,11 +83,11 @@ async function serve() {
 	const server = createServer({ store, commands: queue, onTick: () => router.tick() });
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
-	console.log(`pi-dispatchd 监听 http://${HOST}:${PORT}`);
+	console.log(`pi-supervisor 监听 http://${HOST}:${PORT}`);
 	console.log(`台账：纯内存，不落盘  工具卡住阈值=${fmtDur(HUNG_MS)} tick=${TICK_MS}ms`);
 	console.log(`配置：${settings.file}`);
 	console.log(store.listManaged().length ? `纳入管理: ${store.listManaged().join(", ")}` : "纳入管理: 全部");
-	console.log("只记账，不动手。杀不杀由监工用 `pi-dispatchd abort <name>` 决定。");
+	console.log("只记账，不动手。杀不杀由监工用 `pi-supervisor abort <name>` 决定。");
 
 	const timer = setInterval(() => {
 		try {
@@ -120,35 +120,35 @@ if (cmd === "serve") {
 } else if (cmd === "show") {
 	const name = args[0];
 	if (!name) {
-		console.error("用法: pi-dispatchd show <name>");
+		console.error("用法: pi-supervisor show <name>");
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiGet(`/api/tasks/${encodeURIComponent(name)}`), null, 2));
 } else if (cmd === "review") {
 	const name = args[0];
 	if (!name) {
-		console.error("用法: pi-dispatchd review <name>");
+		console.error("用法: pi-supervisor review <name>");
 		process.exit(1);
 	}
 	console.log(buildReview(await apiGet(`/api/tasks/${encodeURIComponent(name)}`)));
 } else if (cmd === "abort") {
 	const name = args[0];
 	if (!name) {
-		console.error("用法: pi-dispatchd abort <name>");
+		console.error("用法: pi-supervisor abort <name>");
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/abort`)));
 } else if (cmd === "keep" || cmd === "notify") {
 	const [name, ...rest] = args;
 	if (!name) {
-		console.error(`用法: pi-dispatchd ${cmd} <name> "原因"`);
+		console.error(`用法: pi-supervisor ${cmd} <name> "原因"`);
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") })));
 } else if (cmd === "manage" || cmd === "unmanage") {
 	const name = args[0];
 	if (!name) {
-		console.error(`用法: pi-dispatchd ${cmd} <name>`);
+		console.error(`用法: pi-supervisor ${cmd} <name>`);
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost("/api/managed", { name, on: cmd === "manage" })));
@@ -178,7 +178,7 @@ if (cmd === "serve") {
 	if (!actions.length) console.log("没有需要处理的任务。");
 } else {
 	console.log(
-		"用法: pi-dispatchd <serve|status|blocked|watch [秒]|managed|manage <name>|unmanage <name>|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
+		"用法: pi-supervisor <serve|status|blocked|watch [秒]|managed|manage <name>|unmanage <name>|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
 	);
 	process.exit(1);
 }

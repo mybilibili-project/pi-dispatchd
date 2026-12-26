@@ -7,7 +7,7 @@ import { bootDaemon, get, post, waitFor, sleep } from "./helpers/server.js";
 import { makeFakePi } from "./helpers/fake-pi.js";
 
 let n = 0;
-const load = async () => (await import(`../plugins/pi/agent-dispatchd.js?case=${++n}`)).default;
+const load = async () => (await import(`../plugins/pi/pi-supervisor.js?case=${++n}`)).default;
 
 describe("pi 扩展 → 调度台", () => {
 	let d;
@@ -19,9 +19,9 @@ describe("pi 扩展 → 调度台", () => {
 	});
 
 	test("session_start 把 running 写进台账", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-s1";
-		process.env.DISPATCHD_POLL_MS = "30";
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-s1";
+		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -42,9 +42,9 @@ describe("pi 扩展 → 调度台", () => {
 	});
 
 	test("tool_start 记工具，abort 命令能到达并调 ctx.abort()", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-s2";
-		process.env.DISPATCHD_POLL_MS = "30";
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-s2";
+		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -75,8 +75,8 @@ describe("pi 扩展 → 调度台", () => {
 	});
 
 	test("settled → idle（不判完成也不判偷懒）", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-s3";
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-s3";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -94,8 +94,8 @@ describe("pi 扩展 → 调度台", () => {
 	});
 
 	test("ui_prompt_start → human 阻塞，end 后恢复 running", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "pi-s5";
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-s5";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -114,9 +114,9 @@ describe("pi 扩展 → 调度台", () => {
 		);
 	});
 
-	test("没有 DISPATCHD_NAME 时完全不上报", async () => {
-		process.env.DISPATCHD_URL = d.base;
-		process.env.DISPATCHD_NAME = "";
+	test("没有 SUPERVISOR_NAME 时完全不上报", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);

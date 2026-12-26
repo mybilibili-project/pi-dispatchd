@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_CONFIG_FILE =
-	process.env.DISPATCHD_CONFIG || path.join(os.homedir(), ".pi-dispatchd", "config.json");
+	process.env.SUPERVISOR_CONFIG || path.join(os.homedir(), ".pi-supervisor", "config.json");
 
 export class Settings {
 	/**

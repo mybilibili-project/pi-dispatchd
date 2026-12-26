@@ -27,7 +27,7 @@
 长轮询，不推送、不注入：
 
 ```bash
-pi-dispatchd watch        # 有问题就返回，没有就等 20 秒
+pi-supervisor watch        # 有问题就返回，没有就等 20 秒
 ```
 
 ## 监工的三条命令

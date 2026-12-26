@@ -1,4 +1,4 @@
-# pi-dispatchd
+# pi-supervisor
 
 > 监控 pi 会话，发现问题就报给监工。**只记账，不动手。**
 
@@ -30,15 +30,15 @@ pi-01a28d3b   tool-stuck   工具 bash 已运行 130s 未结束
 **默认全部纳入。** 一旦设置白名单，就只有名单里的会话会被记录。
 
 ```bash
-pi-dispatchd managed              # 看名单
-pi-dispatchd manage pi-01a28d3b   # 加一个
-pi-dispatchd unmanage pi-01a28d3b # 去掉
+pi-supervisor managed              # 看名单
+pi-supervisor manage pi-01a28d3b   # 加一个
+pi-supervisor unmanage pi-01a28d3b # 去掉
 ```
 
 白名单是**配置**，落盘，重启还在：
 
 ```
-~/.pi-dispatchd/config.json      # 默认路径
+~/.pi-supervisor/config.json      # 默认路径
 ```
 
 ```bash
@@ -46,10 +46,10 @@ node src/index.js manage pi-01a28d3b     # 写进配置文件
 node src/index.js managed                # 读出来
 ```
 
-配置文件不存在时，用 `DISPATCHD_MANAGED` 当初值：
+配置文件不存在时，用 `SUPERVISOR_MANAGED` 当初值：
 
 ```bash
-DISPATCHD_MANAGED=pi-01a28d3b,pi-xxx node src/index.js serve
+SUPERVISOR_MANAGED=pi-01a28d3b,pi-xxx node src/index.js serve
 ```
 
 ## 快速开始
@@ -83,10 +83,10 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 监工是一个普通 pi 会话，用 CLI 当工具：
 
 ```bash
-pi-dispatchd watch            # 1. 等新问题
-pi-dispatchd review <name>    # 2. 拿材料（含会话文件）
-pi-dispatchd abort <name>     # 3a. 中止
-pi-dispatchd keep <name> "原因"   # 3b. 放过
+pi-supervisor watch            # 1. 等新问题
+pi-supervisor review <name>    # 2. 拿材料（含会话文件）
+pi-supervisor abort <name>     # 3a. 中止
+pi-supervisor keep <name> "原因"   # 3b. 放过
 ```
 
 提示词见 [docs/overseer-prompt.md](docs/overseer-prompt.md)，协议见 [docs/SUPERVISOR.md](docs/SUPERVISOR.md)。
@@ -94,34 +94,26 @@ pi-dispatchd keep <name> "原因"   # 3b. 放过
 ## pi 扩展
 
 ```bash
-cp -r plugins/pi/agent-dispatchd ~/.pi/agent/extensions/pi-dispatchd
+cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 ```
 
-它做三件事：**上报事件**、**执行 abort**、**goal 模式**。
+它做两件事：**上报事件**、**执行 abort**。
 
-goal 模式是内置的（源自 `pi-goal`，已 vendor 进 `vendor/pi-goal/` 并合并进本扩展），
-不是第二个插件——`/goal` 只是这个扩展注册的一个命令。
+只有被显式登记的会话才归监工管，登记之外的会话行为和以前完全一样。
 
-```bash
-/goal 把 operators.ts 的 seen 统一，跑通 npm test，提交
-/goal status / pause / resume / clear
-```
-
-只有显式 `/goal` 才会自动续跑；没开 goal 的会话行为和以前完全一样。
-
-认名：`DISPATCHD_NAME` 优先，没设就用会话 id 派生 `pi-<前8位>`。
-`DISPATCHD_SUPERVISOR` 指定的监工会话免检。
+认名：`SUPERVISOR_NAME` 优先，没设就用会话 id 派生 `pi-<前8位>`。
+`SUPERVISOR_SELF` 指定的监工会话免检。
 
 ## 配置
 
 | 环境变量 | 默认 | 含义 |
 |---|---|---|
-| `DISPATCHD_HUNG_MS` | `120000` | 工具卡住阈值 |
-| `DISPATCHD_TICK_MS` | `5000` | 调度循环间隔 |
-| `DISPATCHD_PORT` | `7788` | 监听端口 |
-| `DISPATCHD_MANAGED` | 空 | 白名单初值（仅当配置文件里没有时使用） |
-| `DISPATCHD_CONFIG` | `~/.pi-dispatchd/config.json` | 配置文件路径 |
-| `DISPATCHD_POLL_MS` | `3000` | 扩展轮询命令间隔 |
+| `SUPERVISOR_HUNG_MS` | `120000` | 工具卡住阈值 |
+| `SUPERVISOR_TICK_MS` | `5000` | 调度循环间隔 |
+| `SUPERVISOR_PORT` | `7788` | 监听端口 |
+| `SUPERVISOR_MANAGED` | 空 | 白名单初值（仅当配置文件里没有时使用） |
+| `SUPERVISOR_CONFIG` | `~/.pi-supervisor/config.json` | 配置文件路径 |
+| `SUPERVISOR_POLL_MS` | `3000` | 扩展轮询命令间隔 |
 
 ## HTTP API
 
@@ -149,7 +141,7 @@ bash scripts/smoke.sh
 ## 旧代码
 
 本仓库由旧 `mybilibili-web` 改造而来，旧代码在
-[`legacy/mybilibili-web`](https://github.com/mybilibili-project/pi-dispatchd/tree/legacy/mybilibili-web) 分支。
+[`legacy/mybilibili-web`](https://github.com/mybilibili-project/pi-supervisor/tree/legacy/mybilibili-web) 分支。
 
 ## 历史
 

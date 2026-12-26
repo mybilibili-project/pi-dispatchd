@@ -21,7 +21,7 @@
 ### 第一步：取异常
 
 ```bash
-pi-dispatchd watch
+pi-supervisor watch
 ```
 
 - 有异常 → 打印出来，直接进第二步
@@ -31,8 +31,8 @@ pi-dispatchd watch
 想一次看全量：
 
 ```bash
-pi-dispatchd blocked      # 当前所有卡住的会话
-pi-dispatchd status       # 所有会话
+pi-supervisor blocked      # 当前所有卡住的会话
+pi-supervisor status       # 所有会话
 ```
 
 ---
@@ -54,9 +54,9 @@ cwd: /tmp
 上次判断: keep —— 构建慢，正常
 
 你可以：
-  pi-dispatchd abort pi-01a28d3b
-  pi-dispatchd keep pi-01a28d3b "原因"
-  pi-dispatchd notify pi-01a28d3b "原因"
+  pi-supervisor abort pi-01a28d3b
+  pi-supervisor keep pi-01a28d3b "原因"
+  pi-supervisor notify pi-01a28d3b "原因"
 ```
 
 然后**用 `read` 读 `sessionFile` 的最后 20 条**（大文件用 `tail`）。
@@ -99,9 +99,9 @@ cwd: /tmp
 ### 第四步：下令
 
 ```bash
-pi-dispatchd abort  <name>                    # 中止，杀进程树
-pi-dispatchd keep   <name> "一句话原因"        # 放过，记结论
-pi-dispatchd notify <name> "一句话原因"        # 放过 + 通知人
+pi-supervisor abort  <name>                    # 中止，杀进程树
+pi-supervisor keep   <name> "一句话原因"        # 放过，记结论
+pi-supervisor notify <name> "一句话原因"        # 放过 + 通知人
 ```
 
 `原因` 写**事实**，不写评价：

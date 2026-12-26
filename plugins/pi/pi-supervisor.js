@@ -1,8 +1,5 @@
-// @ts-nocheck
-import piGoal from "./goal";
-
 /**
- * agent-dispatchd —— pi 扩展：只上报状态，只执行 abort。
+ * pi-supervisor —— pi 扩展：只上报状态，只执行 abort。
  * 判断权不在插件、也不在调度台，而在监工（用 CLI 下令）。
  *
  * 设计约束（见 DESIGN.md）：
@@ -10,11 +7,11 @@ import piGoal from "./goal";
  * - 任何 handler 失败都不能弄坏 pi（全 try/catch）
  * - 闭包不捕获 ctx：用模块级 liveCtx，防 stale ctx 崩溃（pi-retry-kit 2026-11-07 事故）
  *
- * 安装：拷到 ~/.pi/agent/extensions/，或 pi -e plugins/pi/agent-dispatchd.js
- * 名字：环境变量 DISPATCHD_NAME（调度台登记的名字）
+ * 安装：拷到 ~/.pi/agent/extensions/，或 pi -e plugins/pi/pi-supervisor.js
+ * 名字：环境变量 SUPERVISOR_NAME（调度台登记的名字）
  */
-const BASE = (process.env.DISPATCHD_URL || "http://127.0.0.1:7788").replace(/\/+$/, "");
-const POLL_MS = Number(process.env.DISPATCHD_POLL_MS || 3000);
+const BASE = (process.env.SUPERVISOR_URL || "http://127.0.0.1:7788").replace(/\/+$/, "");
+const POLL_MS = Number(process.env.SUPERVISOR_POLL_MS || 3000);
 
 function textOf(message) {
 	if (!message) return "";
@@ -26,7 +23,7 @@ function textOf(message) {
 }
 
 export default function (pi) {
-	let name = process.env.DISPATCHD_NAME || "";
+	let name = process.env.SUPERVISOR_NAME || "";
 	let sessionId = "";
 	let sessionFile = "";
 	let cwd = "";
@@ -34,7 +31,7 @@ export default function (pi) {
 	let lastText = "";
 	let timer = null;
 	// 监工会话自身不受监管：不报、不轮询、不接命令
-	const supervised = name && name === (process.env.DISPATCHD_SUPERVISOR || "");
+	const supervised = name && name === (process.env.SUPERVISOR_SELF || "");
 
 	async function report(payload) {
 		if (!name || supervised) return;
@@ -96,7 +93,7 @@ export default function (pi) {
 			sessionId = ctx?.sessionManager?.getSessionId?.() || "";
 			sessionFile = ctx?.sessionManager?.getSessionFile?.() || "";
 			cwd = ctx?.sessionManager?.getCwd?.() || ctx?.cwd || "";
-			// 没设 DISPATCHD_NAME 时用会话 id 派生，reload 后不需要改环境变量
+			// 没设 SUPERVISOR_NAME 时用会话 id 派生，reload 后不需要改环境变量
 			if (!name && sessionId) name = `pi-${sessionId.slice(0, 8)}`;
 			startPoll();
 			await report({ event: "turn_start" });
@@ -180,10 +177,4 @@ export default function (pi) {
 			/* 忽略 */
 		}
 	});
-	// 挂载 goal 模式：只有用户显式 /goal 才生效，不影响上报
-	try {
-		piGoal(pi);
-	} catch {
-		/* goal 加载失败不影响上报 */
-	}
 }

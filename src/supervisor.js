@@ -16,9 +16,9 @@ export function buildReview(task, { now = Date.now() } = {}) {
 		task.judged ? `上次判断: ${task.judged.decision} —— ${task.judged.reason || ""}` : "上次判断: 无",
 		"",
 		"你可以：",
-		`  pi-dispatchd abort ${task.name}        # 中止（杀进程树）`,
-		`  pi-dispatchd keep ${task.name} "原因"   # 放过`,
-		`  pi-dispatchd notify ${task.name} "原因" # 通知人但不中止`,
+		`  pi-supervisor abort ${task.name}        # 中止（杀进程树）`,
+		`  pi-supervisor keep ${task.name} "原因"   # 放过`,
+		`  pi-supervisor notify ${task.name} "原因" # 通知人但不中止`,
 	]
 		.filter(Boolean)
 		.join("\n");

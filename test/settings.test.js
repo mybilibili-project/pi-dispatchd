@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Settings } from "../src/settings.js";
 
-const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "dispatchd-cfg-"));
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "supervisor-cfg-"));
 const tmpFile = () => path.join(tmpDir(), "config.json");
 
 describe("配置：落盘", () => {

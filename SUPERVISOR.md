@@ -17,7 +17,7 @@
 **长轮询，不推送、不注入。**
 
 ```bash
-pi-dispatchd watch        # 有异常就返回，没有就等 20 秒
+pi-supervisor watch        # 有异常就返回，没有就等 20 秒
 ```
 
 监工调一次 `watch`，拿一条异常，处理完再调一次。游标存在 `data/watch-cursor`，重启不丢。
@@ -45,7 +45,7 @@ pi-dispatchd watch        # 有异常就返回，没有就等 20 秒
 - 不自动催
 - 不做超时兜底
 - 不往任何会话注入消息
-- 不监控监工会话自身（`DISPATCHD_SUPERVISOR` 指定的会话免检）
+- 不监控监工会话自身（`SUPERVISOR_SELF` 指定的会话免检）
 
 ## 累计怀疑
 

@@ -1,6 +1,6 @@
 # 设计：全机 Agent 调度员
 
-> 状态：v1.0（2026-12-21）。仓库 `pi-dispatchd`。**只管 pi，其他适配器已废弃。**
+> 状态：v1.0（2026-12-21）。仓库 `pi-supervisor`。**只管 pi，其他适配器已废弃。**
 > 本文记录已确认的定位、边界、架构，以及 pi 源码里查证过的计时器事实。
 
 ---
@@ -9,7 +9,7 @@
 
 **单机监管，不组网。**
 
-| | agentlink | agent-dispatchd |
+| | agentlink | pi-supervisor |
 |---|---|---|
 | 定位 | link —— 连接器，可组网、跨网 | 本机监管 |
 | 地址 | `node/name` 跨机 | 纯 `name`，不出本机 |
@@ -160,14 +160,14 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 ## 7. 命名
 
-**决定：`agent-dispatchd`** —— `agent` 前缀 + 调度员直译，`d` 后缀表示常驻。
+**决定：`pi-supervisor`** —— `agent` 前缀 + 调度员直译，`d` 后缀表示常驻。
 
-- 用连字符而非 `agentdispatchd`，后者会把 `dispatchd` 挤得难以辨认
+- 用连字符而非 `agentsupervisor`，后者会把 `supervisor` 挤得难以辨认
 - 归类用 GitHub topic（`agent`、`dispatcher`、`supervisor`），不额外占名字
 
 否决：
 
-- 裸 `dispatchd` —— 用户要求保留 `agent` 前缀
+- 裸 `supervisor` —— 用户要求保留 `agent` 前缀
 - `stallguard` —— 说小了，那是 v1 的名字，不是终局
 - `conductor` —— 和 Netflix Conductor 撞名
 
@@ -189,7 +189,7 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 | `src/router.js` | 判定 hung / stuck，写回台账 |
 | `src/server.js` | HTTP API + SSE + abort 命令通道 |
 | `src/index.js` | CLI：serve / status / tasks / task / tick |
-| `plugins/pi/agent-dispatchd.js` | pi 扩展：上报；工具在飞时轮询 abort |
+| `plugins/pi/pi-supervisor.js` | pi 扩展：上报；工具在飞时轮询 abort |
 
 验证：
 
@@ -227,7 +227,7 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 | 命令 | 触发 | 扩展动作 |
 |---|---|---|
-| `abort` | `pi-dispatchd abort <name>`（监工下令） | `ctx.abort()`（stale ctx 时静默忽略） |
+| `abort` | `pi-supervisor abort <name>`（监工下令） | `ctx.abort()`（stale ctx 时静默忽略） |
 
 要点：
 
@@ -267,7 +267,7 @@ v0.3.0 曾抄入 claude / codex / opencode / dsh 四家适配器，v1.0 起全�
 | 问题队列 `anomalies` | 易失状态 | 内存数组，取走即清 |
 | 命令队列 `commands` | 易失状态 | 内存 Map |
 | 监工游标 | 不需要了 | 取走即清，无需游标 |
-| 白名单 `managed` | **配置** | `~/.pi-dispatchd/config.json` |
+| 白名单 `managed` | **配置** | `~/.pi-supervisor/config.json` |
 | 端口 / 阈值 | 配置 | 环境变量（不写文件） |
 
 为什么台账不能落盘：

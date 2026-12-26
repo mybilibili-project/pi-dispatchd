@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 DATA=$(mktemp -d)
 PORT=${PORT:-7799}
-DISPATCHD_DATA="$DATA" DISPATCHD_PORT="$PORT" DISPATCHD_HUNG_MS=2000 DISPATCHD_TICK_MS=500 \
+SUPERVISOR_DATA="$DATA" SUPERVISOR_PORT="$PORT" SUPERVISOR_HUNG_MS=2000 SUPERVISOR_TICK_MS=500 \
   node src/index.js serve >"$DATA/serve.log" 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
@@ -16,9 +16,9 @@ curl -sf -X POST "http://127.0.0.1:$PORT/api/report" -H "content-type: applicati
 sleep 3
 
 echo "=== status ==="
-DISPATCHD_DATA="$DATA" node src/index.js status
+SUPERVISOR_DATA="$DATA" node src/index.js status
 echo "=== task ==="
-DISPATCHD_DATA="$DATA" node src/index.js task muse-spark-1.3 | grep -E '"(state|kind|question|attempts)"'
+SUPERVISOR_DATA="$DATA" node src/index.js task muse-spark-1.3 | grep -E '"(state|kind|question|attempts)"'
 echo "=== abort ==="
 curl -sf -X POST "http://127.0.0.1:$PORT/api/tasks/muse-spark-1.3/abort"; echo
 curl -sf "http://127.0.0.1:$PORT/api/commands?name=muse-spark-1.3"; echo

@@ -65,9 +65,9 @@ describe("监工材料（review）", () => {
 		const text = buildReview(store.get("pi-a"), { now: 130_000 });
 		assert.match(text, /\/s\/a\.jsonl/);
 		assert.match(text, /历史阻塞: 1 次/);
-		assert.match(text, /pi-dispatchd abort pi-a/);
-		assert.match(text, /pi-dispatchd keep pi-a/);
-		assert.match(text, /pi-dispatchd notify pi-a/);
+		assert.match(text, /pi-supervisor abort pi-a/);
+		assert.match(text, /pi-supervisor keep pi-a/);
+		assert.match(text, /pi-supervisor notify pi-a/);
 	});
 });
 
