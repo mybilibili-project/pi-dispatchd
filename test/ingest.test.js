@@ -101,3 +101,13 @@ describe("把目标交给监工（台账字段）", () => {
 		assert.equal(t.objective, null);
 	});
 });
+
+describe("未知事件", () => {
+	test("不认识的事件：只合并公共字段，不改状态", () => {
+		const store = boot();
+		ingest(store, { name: "pi-a", event: "turn_start", cwd: "/w" }, 0);
+		const t = ingest(store, { name: "pi-a", event: "future_event", cwd: "/w2" }, 1);
+		assert.equal(t.cwd, "/w2", "公共字段照常合并");
+		assert.equal(t.state, "running", "状态不被未知事件改动");
+	});
+});

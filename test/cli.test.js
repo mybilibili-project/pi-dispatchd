@@ -37,6 +37,12 @@ describe("CLI", () => {
 		assert.match(r.stderr, /调度台没起/);
 	});
 
+	test("写操作也报“调度台没起”并退出 2", async () => {
+		const r = await cli(["abort", "pi-x"], { SUPERVISOR_URL: "http://127.0.0.1:1" });
+		assert.equal(r.code, 2);
+		assert.match(r.stderr, /调度台没起/);
+	});
+
 	test("缺参数 → 退出 1 并给用法", async () => {
 		for (const cmd of ["review", "abort", "continue", "done", "keep"]) {
 			const r = await cli([cmd], { SUPERVISOR_URL: "http://127.0.0.1:1" });
@@ -109,6 +115,73 @@ describe("CLI 对着真调度台", () => {
 			assert.match(r.stdout, /round-review/);
 		} finally {
 			await d.close();
+		}
+	});
+});
+
+describe("CLI 的边界输出", () => {
+	test("watch 0 且没有问题 → 明确说“无新问题”，不静默", async () => {
+		const d = await bootDaemon();
+		try {
+			const r = await cli(["watch", "0"], { SUPERVISOR_URL: d.base });
+			assert.equal(r.code, 0);
+			assert.match(r.stdout, /无新问题，等了 0s/);
+		} finally {
+			await d.close();
+		}
+	});
+
+});
+
+// ---- 调度台返回异常：CLI 要报错退出，不静默 ----
+import http from "node:http";
+
+async function fakeServer(handler) {
+	const server = http.createServer(handler);
+	await new Promise((r) => server.listen(0, "127.0.0.1", r));
+	return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+}
+
+describe("CLI 对着坏调度台", () => {
+	test("500 → 打印错误并退出 1", async () => {
+		const s = await fakeServer((req, res) => {
+			res.writeHead(500, { "content-type": "application/json" });
+			res.end(JSON.stringify({ error: "台账炸了" }));
+		});
+		try {
+			const r = await cli(["status"], { SUPERVISOR_URL: s.base });
+			assert.equal(r.code, 1);
+			assert.match(r.stderr, /台账炸了/);
+		} finally {
+			await s.close();
+		}
+	});
+
+	test("非 JSON 响应 → 不崩，按 HTTP 状态报错", async () => {
+		const s = await fakeServer((req, res) => {
+			res.writeHead(502);
+			res.end("<html>bad gateway</html>");
+		});
+		try {
+			const r = await cli(["blocked"], { SUPERVISOR_URL: s.base });
+			assert.equal(r.code, 1);
+			assert.match(r.stderr, /HTTP 502/);
+		} finally {
+			await s.close();
+		}
+	});
+
+	test("写操作（abort）也走同样的错误路径", async () => {
+		const s = await fakeServer((req, res) => {
+			res.writeHead(404, { "content-type": "application/json" });
+			res.end(JSON.stringify({ error: "not found" }));
+		});
+		try {
+			const r = await cli(["abort", "pi-x"], { SUPERVISOR_URL: s.base });
+			assert.equal(r.code, 1);
+			assert.match(r.stderr, /not found/);
+		} finally {
+			await s.close();
 		}
 	});
 });

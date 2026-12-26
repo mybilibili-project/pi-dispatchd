@@ -227,12 +227,13 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 | `src/ingest.js` | 上报 → 台账（含 register / round / release） |
 | `src/router.js` | 按场景表判定，写回台账 |
 | `src/server.js` | HTTP API + abort / continue / done 命令通道 |
+| `src/render.js` | 纯渲染：时间格式 + 台账表格（无副作用，可单测） |
 | `src/index.js` | CLI：serve / status / blocked / watch / review / abort / continue / done / keep |
 | `plugins/pi/pi-supervisor/index.ts` | pi 扩展：上报；`/supervise`；轮询命令通道 |
 
 验证：
 
-- `npm test` —— 105 个用例通过
+- `npm test` —— 130 个用例通过
 
 已删除：
 

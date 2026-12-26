@@ -7,3 +7,10 @@ export const HUNG_MS = Number(process.env.SUPERVISOR_HUNG_MS || 300_000);
 
 /** 调度台自己的地址，CLI 用来下发命令 */
 export const SELF_URL = process.env.SUPERVISOR_URL || `http://${HOST}:${PORT}`;
+
+/** watch 的等待秒数：默认 20，夹在 0..300 之间。 */
+export const clampWait = (value) => {
+	const n = Number(value ?? 20);
+	if (!Number.isFinite(n)) return 20;
+	return Math.min(Math.max(n, 0), 300);
+};

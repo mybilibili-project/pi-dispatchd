@@ -4,38 +4,14 @@ import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
 import { buildReview } from "./supervisor.js";
-import { HOST, PORT, HUNG_MS, SELF_URL } from "./config.js";
+import { HOST, PORT, HUNG_MS, SELF_URL, clampWait } from "./config.js";
 import { createDeadlines } from "./deadline.js";
+import { fmtDur, renderTable } from "./render.js";
 
 const BASE = SELF_URL.replace(/\/+$/, "");
-const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
-
-function fmtDur(ms) {
-	const s = Math.max(0, Math.round(ms / 1000));
-	if (s < 60) return `${s}s`;
-	const m = Math.floor(s / 60);
-	if (m < 60) return `${m}m ${s % 60}s`;
-	return `${Math.floor(m / 60)}h ${m % 60}m`;
-}
 
 function printTable(tasks) {
-	if (!tasks.length) {
-		console.log("没有需要看的会话。");
-		return;
-	}
-	const now = Date.now();
-	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 13), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
-	for (const t of tasks) {
-		const since = t.blocker ? fmtDur(now - t.blocker.since) : fmtDur(now - t.updatedAt);
-		console.log(
-			pad(t.name, 18),
-			pad(t.state, 9),
-			pad(t.blocker?.kind || "-", 13),
-			pad(since, 10),
-			pad((t.blocks || []).length, 7),
-			t.cwd || "-",
-		);
-	}
+	for (const line of renderTable(tasks)) console.log(line);
 }
 
 // 台账在内存里，CLI 自己读不到——所有查询都走调度台 HTTP。
@@ -141,7 +117,7 @@ if (cmd === "serve") {
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") })));
 } else if (cmd === "watch") {
-	const wait = Math.min(Math.max(Number(args[0] || 20), 0), 300);
+	const wait = clampWait(args[0]);
 	const { anomalies = [] } = await apiGet(`/api/anomalies?wait=${wait}`);
 
 	if (!anomalies.length) {
