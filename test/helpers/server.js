@@ -62,6 +62,17 @@ export async function bootDaemon({ hungMs = 120_000 } = {}) {
 		base: `http://127.0.0.1:${port}`,
 		close: () => {
 			deadlines.clear();
+			// SSE 是长连接：不主动掐掉，server.close() 会一直等着
+			for (const set of server.streams?.values() ?? []) {
+				for (const res of set) {
+					try {
+						res.end();
+					} catch {
+						// 已经断了
+					}
+				}
+			}
+			server.closeAllConnections?.();
 			return new Promise((r) => server.close(r));
 		},
 	};

@@ -21,7 +21,11 @@
 | `tool-stuck` 工具卡住 | **事件武装的截止时间**（`tool_execution_start` 挂一个，`tool_execution_end` 取消） | 工具超过 `HUNG_MS`（默认 **5 分钟**）没结束 | `abort` / `keep` |
 | `round-review` 回合结束 | **事件**（`agent_settled`：模型真停了，控制权交还） | 有登记目标就每回合问一次 | `continue "指令"` / `done` / `abort` |
 
-没有任何轮询：空闲时一个定时器都没有。
+没有任何轮询：
+- 卡死靠**事件武装的一次性截止时间**（工具开始时挂一个，结束时取消）
+- 命令靠**常驻 SSE 连接**往下推（调度台有令就推，扩展不取）
+- 监工的 `watch` 是一次**阻塞等待**，有异常才返回
+空闲时一个定时器都没有。
 
 台账记录格式：
 
@@ -62,7 +66,7 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 |---|---|
 | `status` | 全部会话 |
 | `blocked` | 只看有问题的 |
-| `watch [秒]` | 等新问题（长轮询，监工主循环用） |
+| `watch` | **一直等**到有新问题才返回（一次请求 = 一次等待）；`watch 0` 看现状 |
 | `review <name>` | 问题详情 + 可用命令 |
 | `abort <name> "原因"` | **中止**：杀进程树；空闲会话则只终止监管 |
 | `keep <name> "原因"` | 放过工具卡住 |
@@ -75,7 +79,7 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 监工是一个普通 pi 会话，用 CLI 当工具：
 
 ```bash
-pi-supervisor watch            # 1. 等新问题
+pi-supervisor watch            # 1. 挂着等（没异常就一直等，不空转）
 pi-supervisor review <name>    # 2. 拿材料（含会话文件）
 pi-supervisor abort <name>     # 3a. 中止
 pi-supervisor keep <name> "原因"   # 3b. 放过
@@ -102,7 +106,6 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 |---|---|---|
 | `SUPERVISOR_HUNG_MS` | `300000` | 工具卡住阈值（5 分钟） |
 | `SUPERVISOR_PORT` | `7788` | 监听端口 |
-| `SUPERVISOR_POLL_MS` | `3000` | 扩展轮询命令间隔 |
 
 ## HTTP API
 
@@ -116,13 +119,14 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 | POST | `/api/tasks/:name/done` | 确认目标完成，解除监管 |
 | POST | `/api/tasks/:name/judge` | 记 keep（放过工具卡住） |
 | GET | `/api/anomalies?wait=&peek=` | 问题长轮询（取走即清；`peek=1` 只看不取） |
-| GET | `/api/commands?name=` | 扩展取命令 |
+| GET | `/api/stream?name=` | **命令通道**：常驻 SSE，有命令就往下推 |
+| GET | `/api/commands?name=` | 调试用：手动取一次命令队列（claim-on-return） |
 | GET | `/healthz` | 健康检查 |
 
 ## 测试
 
 ```bash
-npm test              # 156 个用例
+npm test              # 168 个用例
 ```
 
 ## 旧代码

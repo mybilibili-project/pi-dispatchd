@@ -12,7 +12,9 @@
  * 名字：环境变量 SUPERVISOR_NAME（调度台登记的名字）
  */
 const BASE = (process.env.SUPERVISOR_URL || "http://127.0.0.1:7788").replace(/\/+$/, "");
-const POLL_MS = Number(process.env.SUPERVISOR_POLL_MS || 3000);
+/** 断线重连退避的起点/上限（不是轮询：连接活着的时候一个定时器都没有） */
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
 
 function textOf(message) {
 	if (!message) return "";
@@ -32,8 +34,11 @@ export default function (pi) {
 	let lastText = "";
 	let objective = null; // 终极目标只在监工台账里，模型侧不常驻
 	let rounds = 0;
-	let timer = null;
-	// 监工会话自身不受监管：不报、不轮询、不接命令
+	let streamAbort = null; // 命令通道：一条常驻 SSE 连接
+	let streamRetry = null;
+	let retryMs = RETRY_MIN_MS;
+	let shuttingDown = false;
+	// 监工会话自身不受监管：不报、不接命令
 	const supervised = name && name === (process.env.SUPERVISOR_SELF || "");
 
 	async function report(payload) {
@@ -52,28 +57,70 @@ export default function (pi) {
 	}
 
 	/**
-	 * 命令通道：常驻轮询。工具在飞时它是唯一能下发 abort 的路径；
-	 * 唯一用途：让监工下令的 abort 能到达这个进程。
+	 * 命令通道：一条常驻 SSE 连接，调度台有命令就往下推。
+	 * 空闲时零定时器；只有在连接真的断了才按退避重连（1s → 2s → … → 30s）。
 	 */
-	function startPoll() {
-		if (timer || !name || supervised) return;
-		timer = setInterval(async () => {
-			try {
-				const res = await fetch(`${BASE}/api/commands?name=${encodeURIComponent(name)}`);
-				const body = await res.json();
-				if (body?.commands?.length) runCommands(body.commands);
-			} catch {
-				// 静默
+	async function ensureStream() {
+		if (supervised || !name || shuttingDown || streamAbort) return;
+		const ac = new AbortController();
+		streamAbort = ac;
+		try {
+			const res = await fetch(`${BASE}/api/stream?name=${encodeURIComponent(name)}`, {
+				headers: { accept: "text/event-stream" },
+				signal: ac.signal,
+			});
+			if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+			retryMs = RETRY_MIN_MS; // 连上了就重置退避
+			const reader = res.body.getReader();
+			const decoder = new TextDecoder();
+			let buf = "";
+			for (;;) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				buf += decoder.decode(value, { stream: true });
+				let cut;
+				while ((cut = buf.indexOf("\n\n")) >= 0) {
+					const chunk = buf.slice(0, cut);
+					buf = buf.slice(cut + 2);
+					for (const line of chunk.split("\n")) {
+						if (!line.startsWith("data:")) continue;
+						try {
+							const payload = JSON.parse(line.slice(5).trim());
+							if (payload?.commands?.length) runCommands(payload.commands);
+						} catch {
+							// 坏行：忽略
+						}
+					}
+				}
 			}
-		}, POLL_MS);
-		timer.unref?.();
+		} catch {
+			// 连不上 / 被 abort：交给下面的重连逻辑
+		} finally {
+			streamAbort = null;
+		}
+		if (shuttingDown) return;
+		// 连接断了就重连（调度台重启、网络抖动都算）。
+		// 退避只为了不在连不上时死循环：连上过一次就重置回 1s。
+		streamRetry = setTimeout(() => {
+			streamRetry = null;
+			ensureStream();
+		}, retryMs);
+		streamRetry.unref?.();
+		retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
 	}
 
-	function stopPoll() {
-		if (timer) {
-			clearInterval(timer);
-			timer = null;
+	function stopStream() {
+		shuttingDown = true;
+		if (streamRetry) {
+			clearTimeout(streamRetry);
+			streamRetry = null;
 		}
+		try {
+			streamAbort?.abort();
+		} catch {
+			// 忽略
+		}
+		streamAbort = null;
 	}
 
 	function runCommands(commands) {
@@ -116,7 +163,7 @@ export default function (pi) {
 			cwd = ctx?.sessionManager?.getCwd?.() || ctx?.cwd || "";
 			// 没设 SUPERVISOR_NAME 时用会话 id 派生，reload 后不需要改环境变量
 			if (!name && sessionId) name = `pi-${sessionId.slice(0, 8)}`;
-			startPoll();
+			ensureStream();
 			await report({ event: "turn_start" });
 		} catch {
 			/* 忽略 */
@@ -126,7 +173,7 @@ export default function (pi) {
 	pi.on("session_shutdown", async () => {
 		// 会话退出：告诉调度台，否则台账里会留一堆已关闭的会话
 		await report({ event: "bye" });
-		stopPoll();
+		stopStream();
 		liveCtx = null;
 	});
 
@@ -141,6 +188,7 @@ export default function (pi) {
 	pi.on("agent_start", async (_event, ctx) => {
 		try {
 			liveCtx = ctx;
+			ensureStream(); // 断线了就在这会话真正动起来时补上
 			await report({ event: "turn_start" });
 		} catch {
 			/* 忽略 */
@@ -195,6 +243,7 @@ export default function (pi) {
 	pi.on("agent_settled", async (_event, ctx) => {
 		try {
 			liveCtx = ctx;
+			ensureStream();
 			await report({ event: "settled", text: lastText });
 			// 回合真正结束（模型停了，控制权交还）→ 交给监工看要不要继续
 			if (objective) await report({ event: "round", objective, text: lastText, rounds: ++rounds });

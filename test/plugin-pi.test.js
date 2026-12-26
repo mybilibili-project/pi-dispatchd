@@ -21,7 +21,6 @@ describe("pi 扩展 → 调度台", () => {
 	test("session_start 把 running 写进台账", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-s1";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -44,7 +43,6 @@ describe("pi 扩展 → 调度台", () => {
 	test("tool_start 记工具，abort 命令能到达并调 ctx.abort()", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-s2";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -140,7 +138,6 @@ describe("把目标交给监工（/supervise）", () => {
 	test("登记目标 → 回合结束上报 → 监工 continue 注入一句指令", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-g1";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -176,7 +173,6 @@ describe("把目标交给监工（/supervise）", () => {
 	test("/supervise off 解除监管：之后不再上报回合", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-g2";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -212,7 +208,6 @@ describe("目标不注入上下文（核心不变量）", () => {
 	test("/supervise 只登记，不往会话里塞任何东西", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-n1";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -230,7 +225,6 @@ describe("目标不注入上下文（核心不变量）", () => {
 	test("continue 不带文本 → 默认“继续。”", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-n2";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -250,7 +244,6 @@ describe("目标不注入上下文（核心不变量）", () => {
 	test("监工 done 之后，回合结束不再上报", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-n3";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -264,7 +257,7 @@ describe("目标不注入上下文（核心不变量）", () => {
 
 		await post(d.base, "/api/tasks/pi-n3/done", {});
 		// 不能去 GET /api/commands 探——那是 claim-on-return，会把命令抢走。
-		// 直接等插件的轮询周期（POLL_MS=30）把它取走。
+		// 给插件一点时间从 SSE 通道把命令读走。
 		await sleep(200);
 
 		await fake.fire("agent_settled");
@@ -284,10 +277,9 @@ describe("插件生命周期", () => {
 		await d.close();
 	});
 
-	test("session_shutdown 停掉命令轮询（abort 不再被取走）", async () => {
+	test("session_shutdown 关掉命令通道（abort 不再被取走）", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-l1";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);
@@ -315,7 +307,6 @@ describe("插件生命周期", () => {
 	test("message_end 只记 assistant 文本（user 不覆盖）", async () => {
 		process.env.SUPERVISOR_URL = d.base;
 		process.env.SUPERVISOR_NAME = "pi-l2";
-		process.env.SUPERVISOR_POLL_MS = "30";
 		const plugin = await load();
 		const fake = makeFakePi();
 		plugin(fake.pi);

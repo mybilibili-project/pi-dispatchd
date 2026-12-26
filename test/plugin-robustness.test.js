@@ -18,7 +18,6 @@ test("调度台没起：所有事件静默失败，不抛", async () => {
 	const port = await freePort();
 	process.env.SUPERVISOR_URL = `http://127.0.0.1:${port}`;
 	process.env.SUPERVISOR_NAME = "pi-down";
-	process.env.SUPERVISOR_POLL_MS = "20";
 
 	const plugin = await load();
 	const fake = makeFakePi();
@@ -48,7 +47,6 @@ test("调度台返回 500 / 非 JSON：静默失败，不抛", async () => {
 
 	process.env.SUPERVISOR_URL = `http://127.0.0.1:${srv.address().port}`;
 	process.env.SUPERVISOR_NAME = "pi-500";
-	process.env.SUPERVISOR_POLL_MS = "20";
 
 	const plugin = await load();
 	const fake = makeFakePi();
@@ -67,7 +65,6 @@ test("abort 撞 stale ctx：异常被吞掉，不崩", async () => {
 
 	process.env.SUPERVISOR_URL = d.base;
 	process.env.SUPERVISOR_NAME = "pi-stale";
-	process.env.SUPERVISOR_POLL_MS = "20";
 
 	const plugin = await load();
 	const fake = makeFakePi();
@@ -95,7 +92,6 @@ test("idle 时收到 abort：不调 abort", async () => {
 
 	process.env.SUPERVISOR_URL = d.base;
 	process.env.SUPERVISOR_NAME = "pi-idle";
-	process.env.SUPERVISOR_POLL_MS = "20";
 
 	const plugin = await load();
 	const fake = makeFakePi({ idle: true });
@@ -120,7 +116,6 @@ test("事件洪峰：100 次 tool 起停不崩、台账最终一致", async () =
 
 	process.env.SUPERVISOR_URL = d.base;
 	process.env.SUPERVISOR_NAME = "pi-flood";
-	process.env.SUPERVISOR_POLL_MS = "50";
 
 	const plugin = await load();
 	const fake = makeFakePi();

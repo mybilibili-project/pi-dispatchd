@@ -117,11 +117,14 @@ if (cmd === "serve") {
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") })));
 } else if (cmd === "watch") {
-	const wait = clampWait(args[0]);
-	const { anomalies = [] } = await apiGet(`/api/anomalies?wait=${wait}`);
+	// 不带参数 = 一直等（一次请求 = 一次等待，返回就是有活干）；watch 0 = 看现状
+	const arg = args[0];
+	const wait = arg === undefined ? null : clampWait(arg);
+	const qs = wait === null ? "wait" : `wait=${wait}`;
+	const { anomalies = [] } = await apiGet(`/api/anomalies?${qs}`);
 
 	if (!anomalies.length) {
-		console.log(`(无新问题，等了 ${wait}s)`);
+		console.log(wait === null ? "(无新问题)" : `(无新问题，等了 ${wait}s)`);
 	} else {
 		for (const a of anomalies) {
 			console.log(`\n━━━ 问题 #${a.seq}  ${a.name}  ${a.kind} ━━━`);

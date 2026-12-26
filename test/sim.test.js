@@ -9,10 +9,9 @@ import { makeMockSupervisor } from "./helpers/mock-supervisor.js";
 
 let n = 0;
 /** 加载一份插件实例，并把它的名字/地址指向测试调度台 */
-async function loadPlugin({ base, name, pollMs = 30 }) {
+async function loadPlugin({ base, name }) {
 	process.env.SUPERVISOR_URL = base;
 	process.env.SUPERVISOR_NAME = name;
-	process.env.SUPERVISOR_POLL_MS = String(pollMs);
 	return (await import(`../plugins/pi/pi-supervisor/index.ts?sim=${++n}`)).default;
 }
 
@@ -491,6 +490,73 @@ describe("一个目标走完整个生命周期", () => {
 			assert.equal((await anomalies(d.base)).length, 0);
 		} finally {
 			await d.close();
+		}
+	});
+});
+
+describe("命令通道：推，不轮询", () => {
+	test("指令 500ms 内到达（轮询 3s 的话根本做不到），且没有反复取队列", async () => {
+		const d = await bootDaemon();
+		let drains = 0;
+		const orig = d.server.commands.drain.bind(d.server.commands);
+		d.server.commands.drain = (name) => {
+			drains++;
+			return orig(name);
+		};
+		try {
+			const A = await spawnAgent(d.base, "pi-A");
+			await A.supervise("目标");
+			await A.round({ tools: [{ name: "edit" }], text: "做了一点" });
+			await waitFor(async () => (await anomalies(d.base)).length === 1, { label: "回合异常" });
+
+			const sup = makeMockSupervisor(d.base, () => ({ action: "continue", text: "下一步" }));
+			const t0 = Date.now();
+			await sup.tick();
+
+			await waitFor(async () => A.sent.length === 1, { timeoutMs: 500, label: "指令 500ms 内到达" });
+			assert.ok(Date.now() - t0 < 500);
+			assert.equal(drains, 1, "只应该在建立连接时取过一次队列（之后全靠推送）");
+		} finally {
+			await d.close();
+		}
+	});
+
+	test("调度台重启后：插件自己重连，之后的指令照样到", async () => {
+		const d = await bootDaemon();
+		const A = await spawnAgent(d.base, "pi-A");
+		await A.supervise("目标");
+		await d.close();
+
+		// 同一个端口再起一个调度台（模拟重启）
+		const port = Number(new URL(d.base).port);
+		const { createServer } = await import("../src/server.js");
+		const { Store } = await import("../src/store.js");
+		const { CommandQueue } = await import("../src/commands.js");
+		const { createRouter } = await import("../src/router.js");
+		const { createDeadlines } = await import("../src/deadline.js");
+
+		const store = new Store();
+		const queue = new CommandQueue();
+		const router = createRouter(store, { log: () => {} });
+		const deadlines = createDeadlines({ ms: 60_000, onFire: (n) => router.onDeadline(n) });
+		const server = createServer({ store, commands: queue, router, deadlines });
+		await new Promise((r) => server.listen(port, "127.0.0.1", r));
+		try {
+			await waitFor(
+				async () => {
+					const streams = server.streams.get("pi-A");
+					return streams && streams.size > 0;
+				},
+				{ timeoutMs: 4000, label: "插件重连上来" },
+			);
+			await post(d.base, "/api/report", { name: "pi-A", event: "register", objective: "目标" });
+			await post(d.base, "/api/tasks/pi-A/continue", { text: "重启后继续" });
+			await waitFor(async () => A.sent.length === 1, { timeoutMs: 1000, label: "重连后收到指令" });
+			assert.equal(A.sent[0].msg.content, "重启后继续");
+		} finally {
+			for (const set of server.streams.values()) for (const res of set) res.end();
+			server.closeAllConnections?.();
+			await new Promise((r) => server.close(r));
 		}
 	});
 });

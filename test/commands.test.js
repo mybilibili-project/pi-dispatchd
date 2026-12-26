@@ -28,3 +28,36 @@ describe("命令通道", () => {
 		assert.deepEqual(q.drain("nobody"), []);
 	});
 });
+
+describe("订阅（SSE 推送用）", () => {
+	test("入队时通知订阅者，带上名字和命令", () => {
+		const q = new CommandQueue();
+		const got = [];
+		q.subscribe((name, cmd) => got.push([name, cmd.action]));
+		q.push("pi-a", { action: "abort" });
+		assert.deepEqual(got, [["pi-a", "abort"]]);
+	});
+
+	test("一个订阅者抛错不影响其它订阅者和入队", () => {
+		const q = new CommandQueue();
+		const got = [];
+		q.subscribe(() => {
+			throw new Error("boom");
+		});
+		q.subscribe((name, cmd) => got.push([name, cmd.action]));
+
+		assert.equal(q.push("pi-a", { action: "continue" }), 1);
+		assert.deepEqual(got, [["pi-a", "continue"]]);
+		assert.equal(q.size("pi-a"), 1, "命令照样进队列（离线时不丢）");
+	});
+
+	test("退订后不再收到", () => {
+		const q = new CommandQueue();
+		const got = [];
+		const off = q.subscribe((n, c) => got.push(c.action));
+		q.push("pi-a", { action: "abort" });
+		off();
+		q.push("pi-a", { action: "keep" });
+		assert.deepEqual(got, ["abort"]);
+	});
+});

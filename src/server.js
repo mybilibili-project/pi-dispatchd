@@ -44,6 +44,21 @@ export function createServer({
 		if (anomalies.length > 500) anomalies.shift();
 	});
 
+	/** name -> 活着的 SSE 连接 */
+	const streams = new Map();
+	const writeCommands = (res, list) => res.write(`data: ${JSON.stringify({ commands: list })}\n\n`);
+	const unsubscribe = commands.subscribe((name, cmd) => {
+		const set = streams.get(name);
+		if (!set) return;
+		for (const r of set) {
+			try {
+				writeCommands(r, [cmd]);
+			} catch {
+				// 连接已断，close 事件会收拾
+			}
+		}
+	});
+
 	const server = http.createServer(async (req, res) => {
 		const url = new URL(req.url, "http://localhost");
 		const p = url.pathname;
@@ -72,7 +87,10 @@ export function createServer({
 		// 监工长轮询：取走待处理的问题（claim-on-return，内存队列，不落盘）。
 		// peek=1 只看不取，用于调试。
 		if (req.method === "GET" && p === "/api/anomalies") {
-			const wait = Math.min(Math.max(Number(url.searchParams.get("wait") || 0), 0), 300);
+			// 不带 wait = 一直等（监工的一次请求 = 一次等待，返回就是有活干）
+			const rawWait = url.searchParams.get("wait");
+			// ?wait / ?wait=  → 一直等；?wait=0 → 立刻返回；?wait=N → 最多 N 秒
+			const wait = rawWait === null || rawWait === "" ? Infinity : Math.min(Math.max(Number(rawWait) || 0, 0), 300);
 			const peek = url.searchParams.get("peek") === "1";
 			const take = () => (peek ? anomalies.slice() : anomalies.splice(0, anomalies.length));
 
@@ -80,10 +98,12 @@ export function createServer({
 			if (existing.length || wait === 0) return json(res, 200, { anomalies: existing });
 
 			const list = await new Promise((resolve) => {
-				const timer = setTimeout(() => {
-					store.off("anomaly", onAnomaly);
-					resolve([]);
-				}, wait * 1000);
+				const timer = Number.isFinite(wait)
+					? setTimeout(() => {
+							store.off("anomaly", onAnomaly);
+							resolve([]);
+						}, wait * 1000)
+					: null;
 				const onAnomaly = () => {
 					clearTimeout(timer);
 					store.off("anomaly", onAnomaly);
@@ -98,7 +118,34 @@ export function createServer({
 			return json(res, 200, { anomalies: list });
 		}
 
-		// 扩展取命令（目前只有 abort）
+		// 命令通道：扩展保持一条常驻连接，有命令就往下推。不轮询。
+		if (req.method === "GET" && p === "/api/stream") {
+			const name = url.searchParams.get("name") || "";
+			if (!name) return json(res, 400, { ok: false, error: "name required" });
+			res.writeHead(200, {
+				"content-type": "text/event-stream; charset=utf-8",
+				"cache-control": "no-cache, no-transform",
+				connection: "keep-alive",
+				"x-accel-buffering": "no",
+			});
+			res.write(": connected\n\n");
+			let set = streams.get(name);
+			if (!set) {
+				set = new Set();
+				streams.set(name, set);
+			}
+			set.add(res);
+			// 连上来先把排队中的命令推过去（离线期间下的令不丢）
+			const queued = commands.drain(name);
+			if (queued.length) writeCommands(res, queued);
+			req.on("close", () => {
+				set.delete(res);
+				if (!set.size) streams.delete(name);
+			});
+			return;
+		}
+
+		// 调试用：手动取一次命令队列（正常路径是 SSE 推送）
 		if (req.method === "GET" && p === "/api/commands") {
 			const name = url.searchParams.get("name") || "";
 			return json(res, 200, { commands: commands.drain(name) });
@@ -167,6 +214,8 @@ export function createServer({
 		json(res, 404, { ok: false, error: "not found" });
 	});
 
+	server.on("close", () => unsubscribe());
 	server.commands = commands;
+	server.streams = streams;
 	return server;
 }

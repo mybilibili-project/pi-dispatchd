@@ -233,7 +233,7 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 
 验证：
 
-- `npm test` —— 156 个用例通过
+- `npm test` —— 168 个用例通过
 
 已删除：
 
@@ -258,9 +258,8 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 插件在 `session_shutdown` 上报 `bye` → 台账 `state="exited"`，并取消该会话的截止时间。
 不这么做，调度台跑一天后台账里全是已关闭的会话，监工会对着死会话下令。
 
-未做：
-
-- 面板
+**不做面板。** 监工自己的对话就是面板：`watch` 把异常连同材料打出来，
+监工在会话里看、在会话里下令。再做一个 UI 只是把同一份台账渲染第二遍。
 
 ### 测试框架（移植自 agentlink）
 
@@ -282,8 +281,9 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 
 ## 10. 命令通道与派活（v0.2）
 
-调度台 → agent 只有一条路：命令队列。扩展常驻轮询 `/api/commands?name=` 取走，
-调度台从不主动连 agent（不写会话文件、不建反向连接）。
+调度台 → agent 只有一条路：命令队列 + **一条常驻 SSE 连接**（`GET /api/stream?name=`）。
+调度台有令就往下推，扩展不轮询；连接断开时扩展按退避重连（1s → 2s → … → 30s，连上即重置）。
+调度台仍然从不主动连 agent（不写会话文件、不建反向连接）。
 
 | 命令 | 触发 | 扩展动作 |
 |---|---|---|
@@ -291,12 +291,13 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 
 要点：
 
-- **轮询必须常驻**。这是 `abort` 唯一能到达进程内的路径。
+- **连接必须常驻**。这是 `abort` / `continue` 唯一能到达进程内的路径（工具在飞时也能到）。
+- 连上时先把排队中的命令补发（离线期间下的令不丢）。
+- `GET /api/commands?name=` 保留为调试口（claim-on-return）。
 
 未做：
 
 - 跨 agent 派活（本机内换 owner，走同一条命令通道；不引入 relay）
-- 面板
 
 ## 11. 只做 pi（v1.0 决定）
 
