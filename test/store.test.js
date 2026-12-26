@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Store } from "../src/store.js";
-import { Settings } from "../src/settings.js";
 
 describe("台账：纯内存", () => {
 	test("构造后不在磁盘产生任何文件", () => {
@@ -28,16 +27,16 @@ describe("台账：纯内存", () => {
 		assert.equal(t.state, "blocked");
 	});
 
-	test("setState 记 attempts 并 emit", () => {
+	test("setState 写状态并 emit", () => {
 		const s = new Store();
 		s.upsert("pi-a", { state: "running" });
 		const seen = [];
 		s.on("task", (t) => seen.push(t.state));
 		s.setState("pi-a", "blocked", { kind: "tool-stuck", detail: "x", since: 1 });
 		assert.equal(seen.at(-1), "blocked");
-		assert.equal(s.get("pi-a").attempts, 1);
-		s.setState("pi-a", "blocked", { kind: "tool-stuck", detail: "y", since: 2 });
-		assert.equal(s.get("pi-a").attempts, 2);
+		assert.equal(s.get("pi-a").state, "blocked");
+		s.setState("pi-a", "running", null);
+		assert.equal(s.get("pi-a").state, "running");
 	});
 
 	test("addBlock 只留最近 20 条，并让上次判断失效", () => {
@@ -65,36 +64,5 @@ describe("台账：纯内存", () => {
 		const s = new Store();
 		assert.equal(s.nextSeq(), 1);
 		assert.equal(s.nextSeq(), 2);
-	});
-});
-
-describe("白名单：委托给 settings", () => {
-	test("没有 settings 时全部纳入", () => {
-		const s = new Store();
-		assert.ok(s.isManaged("任何会话"));
-	});
-
-	test("非空名单只纳入名单里的", () => {
-		const settings = new Settings({ file: null, initialManaged: ["pi-a"] });
-		const s = new Store({ settings });
-		assert.ok(s.isManaged("pi-a"));
-		assert.ok(!s.isManaged("pi-b"));
-	});
-
-	test("manage / unmanage 落到 settings", () => {
-		const settings = new Settings({ file: null });
-		const s = new Store({ settings });
-		assert.deepEqual(s.manage("pi-a"), ["pi-a"]);
-		assert.ok(s.isManaged("pi-a"));
-		assert.deepEqual(s.unmanage("pi-a"), []);
-		assert.ok(s.isManaged("pi-a"), "删空后回到「全纳入」");
-	});
-
-	test("同一个 settings 被新 Store 看到（配置是共享的）", () => {
-		const settings = new Settings({ file: null });
-		const a = new Store({ settings });
-		a.manage("pi-a");
-		const b = new Store({ settings });
-		assert.deepEqual(b.listManaged(), ["pi-a"]);
 	});
 });

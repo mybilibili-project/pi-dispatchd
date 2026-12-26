@@ -7,11 +7,5 @@ export const HUNG_MS = Number(process.env.SUPERVISOR_HUNG_MS || 120_000);
 /** 调度循环间隔 */
 export const TICK_MS = Number(process.env.SUPERVISOR_TICK_MS || 5_000);
 
-/** 纳入管理的会话白名单：逗号分隔。空 = 全部纳入 */
-export const MANAGED = String(process.env.SUPERVISOR_MANAGED || "")
-	.split(",")
-	.map((s) => s.trim())
-	.filter(Boolean);
-
 /** 调度台自己的地址，CLI 用来下发命令 */
 export const SELF_URL = process.env.SUPERVISOR_URL || `http://${HOST}:${PORT}`;

@@ -47,7 +47,7 @@ describe("工具卡住", () => {
 		assert.equal(actions[0].kind, "tool-stuck");
 		assert.ok(actions[0].seq > 0);
 		assert.equal(store.get("pi-a").state, "blocked");
-		assert.equal(store.get("pi-a").attempts, 1);
+		assert.equal(store.get("pi-a").blocks.length, 1);
 	});
 
 	test("同一类问题重复 tick 不虚增", () => {
@@ -56,6 +56,6 @@ describe("工具卡住", () => {
 		assert.equal(router.tick(5000).length, 1);
 		assert.equal(router.tick(6000).length, 0);
 		assert.equal(router.tick(7000).length, 0);
-		assert.equal(store.get("pi-a").attempts, 1);
+		assert.equal(store.get("pi-a").blocks.length, 1);
 	});
 });

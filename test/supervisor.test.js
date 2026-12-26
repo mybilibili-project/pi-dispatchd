@@ -52,7 +52,7 @@ describe("调度台只记账，不处置", () => {
 });
 
 describe("监工材料（review）", () => {
-	test("含会话文件、历史次数、三条命令", () => {
+	test("不给会话文件路径，只给两条命令", () => {
 		const store = new Store();
 		ingest(
 			store,
@@ -63,11 +63,12 @@ describe("监工材料（review）", () => {
 		store.addBlock("pi-a", { at: 1, kind: "tool-stuck", tool: "bash" });
 
 		const text = buildReview(store.get("pi-a"), { now: 130_000 });
-		assert.match(text, /\/s\/a\.jsonl/);
+		assert.doesNotMatch(text, /\/s\/a\.jsonl/, "不给会话文件路径：监工不该去读别人的会话");
+		assert.doesNotMatch(text, /sessionFile/);
 		assert.match(text, /历史阻塞: 1 次/);
 		assert.match(text, /pi-supervisor abort pi-a/);
 		assert.match(text, /pi-supervisor keep pi-a/);
-		assert.match(text, /pi-supervisor notify pi-a/);
+		assert.doesNotMatch(text, /notify/);
 	});
 });
 
@@ -101,13 +102,12 @@ describe("监工下令（HTTP）", () => {
 		}
 	});
 
-	test("notify → 记结论", async () => {
+	test("notify 已废弃 → 400（只接受 keep）", async () => {
 		const d = await bootDaemon();
 		try {
 			await post(d.base, "/api/report", { name: "pi-a", event: "turn_start" });
 			const r = await post(d.base, "/api/tasks/pi-a/judge", { decision: "notify", reason: "像在等人" });
-			assert.equal(r.status, 200);
-			assert.equal((await get(d.base, "/api/tasks/pi-a")).json.judged.decision, "notify");
+			assert.equal(r.status, 400);
 		} finally {
 			await d.close();
 		}

@@ -7,7 +7,7 @@ import { bootDaemon, get, post, waitFor, sleep } from "./helpers/server.js";
 import { makeFakePi } from "./helpers/fake-pi.js";
 
 let n = 0;
-const load = async () => (await import(`../plugins/pi/pi-supervisor.js?case=${++n}`)).default;
+const load = async () => (await import(`../plugins/pi/pi-supervisor/index.ts?case=${++n}`)).default;
 
 describe("pi 扩展 → 调度台", () => {
 	let d;

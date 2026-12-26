@@ -24,7 +24,7 @@ const readBody = (req, limit = 1_000_000) =>
 		req.on("error", reject);
 	});
 
-export function createServer({ store, log = console.error, commands = new CommandQueue(), onTick = null } = {}) {
+export function createServer({ store, log = console.error, commands = new CommandQueue() } = {}) {
 	/** 异常流水（内存，重启清空）。只给监工读，不推给任何人。 */
 	const anomalies = [];
 	store.on("anomaly", (a) => {
@@ -45,7 +45,6 @@ export function createServer({ store, log = console.error, commands = new Comman
 			try {
 				const body = JSON.parse(await readBody(req));
 				const task = ingest(store, body);
-				if (!task) return json(res, 200, { ok: true, skipped: "not-managed" });
 				return json(res, 200, { ok: true, task: { name: task.name, state: task.state } });
 			} catch (e) {
 				log("[report] " + (e?.message || e));
@@ -95,7 +94,7 @@ export function createServer({ store, log = console.error, commands = new Comman
 			return json(res, 200, { ok: true, queued: commands.push(name, { action: "abort" }) });
 		}
 
-		// 监工判断：keep / notify（abort 走上一条）
+		// 监工判断：keep（abort 走上一条）
 		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/judge$/.test(p)) {
 			const name = decodeURIComponent(p.split("/")[3]);
 			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
@@ -105,39 +104,12 @@ export function createServer({ store, log = console.error, commands = new Comman
 			} catch {
 				body = {};
 			}
-			const decision = String(body.decision || "");
-			if (!["keep", "notify"].includes(decision)) {
-				return json(res, 400, { ok: false, error: "decision must be keep|notify (abort 用 /abort)" });
+			const decision = String(body.decision || "keep");
+			if (decision !== "keep") {
+				return json(res, 400, { ok: false, error: "decision must be keep (abort 用 /abort)" });
 			}
 			store.setJudged(name, { decision, reason: String(body.reason || ""), at: Date.now(), by: "supervisor" });
 			return json(res, 200, { ok: true, name, decision });
-		}
-
-		if (req.method === "GET" && p === "/api/managed") {
-			return json(res, 200, { names: store.listManaged() });
-		}
-
-		if (req.method === "POST" && p === "/api/managed") {
-			let body = {};
-			try {
-				body = JSON.parse(await readBody(req));
-			} catch {
-				body = {};
-			}
-			const name = String(body.name || "").trim();
-			if (!name) return json(res, 400, { ok: false, error: "name required" });
-			const names = body.on === false ? store.unmanage(name) : store.manage(name);
-			return json(res, 200, { ok: true, names });
-		}
-
-		// 手动跑一次判定（CLI tick）
-		if (req.method === "POST" && p === "/api/tick") {
-			if (!onTick) return json(res, 503, { ok: false, error: "tick unavailable" });
-			try {
-				return json(res, 200, { ok: true, actions: onTick() });
-			} catch (e) {
-				return json(res, 500, { ok: false, error: String(e?.message || e) });
-			}
 		}
 
 		if (req.method === "GET" && p === "/api/tasks") {
@@ -148,23 +120,6 @@ export function createServer({ store, log = console.error, commands = new Comman
 			const name = decodeURIComponent(p.slice("/api/tasks/".length));
 			const t = store.get(name);
 			return t ? json(res, 200, t) : json(res, 404, { ok: false, error: "not found" });
-		}
-
-		if (req.method === "GET" && p === "/api/events") {
-			res.writeHead(200, {
-				"content-type": "text/event-stream",
-				"cache-control": "no-cache",
-				connection: "keep-alive",
-			});
-			res.write("event: hello\ndata: {}\n\n");
-			const onTask = (t) => res.write(`event: task\ndata: ${JSON.stringify(t)}\n\n`);
-			store.on("task", onTask);
-			const timer = setInterval(() => res.write(": ping\n\n"), 15000);
-			req.on("close", () => {
-				store.off("task", onTask);
-				clearInterval(timer);
-			});
-			return;
 		}
 
 		json(res, 404, { ok: false, error: "not found" });

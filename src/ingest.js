@@ -3,8 +3,6 @@
 export function ingest(store, report, nowMs = Date.now()) {
 	const name = report?.name;
 	if (!name) throw new Error("name required");
-	// 没纳入管理的会话，一条都不记
-	if (!store.isManaged(name)) return null;
 
 	const patch = {};
 	if (report.cwd) patch.cwd = report.cwd;
@@ -13,13 +11,6 @@ export function ingest(store, report, nowMs = Date.now()) {
 	if (report.sessionFile) patch.sessionFile = report.sessionFile;
 
 	switch (report.event) {
-		// 侧车型适配器（codex/opencode/dsh）只能投递、看不到内部事件。
-		// 它们用 hello 注册自己：state=idle + external，调度台不对它们判 stuck。
-		case "hello":
-			patch.state = "idle";
-			patch.external = true;
-			break;
-
 		case "turn_start":
 			patch.state = "running";
 			patch.blocker = null;

@@ -9,7 +9,6 @@ import { PROBLEMS } from "./problems.js";
  */
 export function classify(task, nowMs, { hungMs = HUNG_MS } = {}) {
 	if (!task) return null;
-	if (task.state === "done" || task.state === "failed") return null;
 	if (!task.tool || !Number.isFinite(task.tool.startedAt)) return null;
 
 	const elapsed = nowMs - task.tool.startedAt;

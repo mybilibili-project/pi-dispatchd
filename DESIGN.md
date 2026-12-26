@@ -1,6 +1,6 @@
 # 设计：全机 Agent 调度员
 
-> 状态：v1.0（2026-12-21）。仓库 `pi-supervisor`。**只管 pi，其他适配器已废弃。**
+> 状态：v2.5（2026-12-26）。仓库 `pi-supervisor`。**只管 pi，其他适配器已废弃；goal 模式已删除。**
 > 本文记录已确认的定位、边界、架构，以及 pi 源码里查证过的计时器事实。
 
 ---
@@ -184,23 +184,31 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 
 | 文件 | 职责 |
 |---|---|
-| `src/store.js` | 台账，单文件原子写（tmp + rename） |
+| `src/store.js` | 台账，纯内存（不落盘） |
 | `src/ingest.js` | 上报 → 台账（只记事实） |
-| `src/router.js` | 判定 hung / stuck，写回台账 |
-| `src/server.js` | HTTP API + SSE + abort 命令通道 |
-| `src/index.js` | CLI：serve / status / tasks / task / tick |
-| `plugins/pi/pi-supervisor.js` | pi 扩展：上报；工具在飞时轮询 abort |
+| `src/router.js` | 判定 tool-stuck，写回台账 |
+| `src/server.js` | HTTP API + abort 命令通道 |
+| `src/index.js` | CLI：serve / status / blocked / watch / review / abort / keep |
+| `plugins/pi/pi-supervisor/index.ts` | pi 扩展：上报；工具在飞时轮询 abort |
 
 验证：
 
-- `npm test` —— 18 个用例通过（ingest / router / server）
-- `bash scripts/smoke.sh` —— 端到端复现截图里 `sleep 1; grep` 挂死场景，标记 `hung`，下发 `abort`
+- `npm test` —— 49 个用例通过
+
+已删除：
+
+- 白名单 / `settings.js` / `~/.pi-supervisor/config.json`（默认全部纳入）
+- `notify` 命令（和 keep 行为完全相同，并不通知任何人）
+- `tick` / `/api/tick`（判定本来就每 5 秒自动跑）
+- `/api/events` SSE（无消费者）
+- `list` / `show`（和 `status` / `review` 重叠）
+- 人应答回流（`POST /api/tasks/:name/answer`）
+- 侧车适配器残留：`hello` / `external` 分支
 
 未做：
 
 - 面板
-- 跨 agent 适配器（claude / codex / dsh / opencode）
-- 人应答回流（`human` 阻塞目前只记录，不推给人）
+- 轮次监管（`turn_start` / `turn_end` 上报 + `no-progress` / `flapping` 判定）
 
 ### 测试框架（移植自 agentlink）
 
@@ -232,13 +240,11 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 要点：
 
 - **轮询必须常驻**。这是 `abort` 唯一能到达进程内的路径。
-- 人应答走 `POST /api/tasks/:name/answer`，落到同一条命令通道，不另开一条路。
 
 未做：
 
 - 跨 agent 派活（本机内换 owner，走同一条命令通道；不引入 relay）
 - 面板
-- claude / codex / dsh / opencode 适配器
 
 ## 11. 只做 pi（v1.0 决定）
 

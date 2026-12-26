@@ -4,7 +4,7 @@
 
 单机、只管 pi、不组网、不入侵。
 
-## 三条铁律
+## 四条铁律
 
 1. **插件只上报**。不往会话里塞消息、不改请求。
 2. **调度台只记账**。发现问题只写台账，永远不自动处置。
@@ -25,33 +25,6 @@
 pi-01a28d3b   tool-stuck   工具 bash 已运行 130s 未结束
 ```
 
-## 纳入管理
-
-**默认全部纳入。** 一旦设置白名单，就只有名单里的会话会被记录。
-
-```bash
-pi-supervisor managed              # 看名单
-pi-supervisor manage pi-01a28d3b   # 加一个
-pi-supervisor unmanage pi-01a28d3b # 去掉
-```
-
-白名单是**配置**，落盘，重启还在：
-
-```
-~/.pi-supervisor/config.json      # 默认路径
-```
-
-```bash
-node src/index.js manage pi-01a28d3b     # 写进配置文件
-node src/index.js managed                # 读出来
-```
-
-配置文件不存在时，用 `SUPERVISOR_MANAGED` 当初值：
-
-```bash
-SUPERVISOR_MANAGED=pi-01a28d3b,pi-xxx node src/index.js serve
-```
-
 ## 快速开始
 
 ```bash
@@ -68,14 +41,9 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 | `status` | 全部会话 |
 | `blocked` | 只看有问题的 |
 | `watch [秒]` | 等新问题（长轮询，监工主循环用） |
-| `managed` | 看白名单 |
-| `manage <name>` | 纳入管理 |
-| `unmanage <name>` | 移出管理 |
 | `review <name>` | 问题详情 + 可用命令 |
 | `abort <name>` | **中止**：下发 abort，杀进程树 |
 | `keep <name> "原因"` | 放过，记结论 |
-| `notify <name> "原因"` | 通知人，不中止 |
-| `tick` | 手动跑一次判定 |
 | `serve` | 起守护进程 |
 
 ## 监工
@@ -111,8 +79,6 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 | `SUPERVISOR_HUNG_MS` | `120000` | 工具卡住阈值 |
 | `SUPERVISOR_TICK_MS` | `5000` | 调度循环间隔 |
 | `SUPERVISOR_PORT` | `7788` | 监听端口 |
-| `SUPERVISOR_MANAGED` | 空 | 白名单初值（仅当配置文件里没有时使用） |
-| `SUPERVISOR_CONFIG` | `~/.pi-supervisor/config.json` | 配置文件路径 |
 | `SUPERVISOR_POLL_MS` | `3000` | 扩展轮询命令间隔 |
 
 ## HTTP API
@@ -123,19 +89,15 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 | GET | `/api/tasks` | 全量台账 |
 | GET | `/api/tasks/:name` | 单任务 |
 | POST | `/api/tasks/:name/abort` | 中止 |
-| POST | `/api/tasks/:name/judge` | 记 keep / notify |
+| POST | `/api/tasks/:name/judge` | 记 keep |
 | GET | `/api/anomalies?wait=&peek=` | 问题长轮询（取走即清；`peek=1` 只看不取） |
-| GET/POST | `/api/managed` | 白名单读写（写配置文件） |
-| POST | `/api/tick` | 手动跑一次判定 |
 | GET | `/api/commands?name=` | 扩展取命令 |
-| GET | `/api/events` | SSE |
 | GET | `/healthz` | 健康检查 |
 
 ## 测试
 
 ```bash
-npm test              # 48 个用例
-bash scripts/smoke.sh
+npm test              # 49 个用例
 ```
 
 ## 旧代码

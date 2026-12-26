@@ -7,7 +7,7 @@ import { bootDaemon, freePort, get, post, waitFor, sleep } from "./helpers/serve
 import { makeFakePi } from "./helpers/fake-pi.js";
 
 let n = 0;
-const load = async () => (await import(`../plugins/pi/pi-supervisor.js?r=${++n}`)).default;
+const load = async () => (await import(`../plugins/pi/pi-supervisor/index.ts?r=${++n}`)).default;
 
 const cleanups = [];
 after(async () => {

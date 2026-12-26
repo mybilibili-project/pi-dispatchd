@@ -4,8 +4,7 @@ import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
 import { buildReview } from "./supervisor.js";
-import { Settings } from "./settings.js";
-import { HOST, PORT, TICK_MS, HUNG_MS, MANAGED, SELF_URL } from "./config.js";
+import { HOST, PORT, TICK_MS, HUNG_MS, SELF_URL } from "./config.js";
 
 const BASE = SELF_URL.replace(/\/+$/, "");
 const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
@@ -24,13 +23,13 @@ function printTable(tasks) {
 		return;
 	}
 	const now = Date.now();
-	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 9), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
+	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 11), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
 	for (const t of tasks) {
 		const since = t.blocker ? fmtDur(now - t.blocker.since) : fmtDur(now - t.updatedAt);
 		console.log(
 			pad(t.name, 18),
 			pad(t.state, 9),
-			pad(t.blocker?.kind || "-", 9),
+			pad(t.blocker?.kind || "-", 11),
 			pad(since, 10),
 			pad((t.blocks || []).length, 7),
 			t.cwd || "-",
@@ -76,17 +75,14 @@ async function apiPost(p, payload) {
 }
 
 async function serve() {
-	const settings = new Settings({ initialManaged: MANAGED });
-	const store = new Store({ settings });
+	const store = new Store();
 	const queue = new CommandQueue();
 	const router = createRouter(store, { hungMs: HUNG_MS });
-	const server = createServer({ store, commands: queue, onTick: () => router.tick() });
+	const server = createServer({ store, commands: queue });
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 	console.log(`pi-supervisor 监听 http://${HOST}:${PORT}`);
 	console.log(`台账：纯内存，不落盘  工具卡住阈值=${fmtDur(HUNG_MS)} tick=${TICK_MS}ms`);
-	console.log(`配置：${settings.file}`);
-	console.log(store.listManaged().length ? `纳入管理: ${store.listManaged().join(", ")}` : "纳入管理: 全部");
 	console.log("只记账，不动手。杀不杀由监工用 `pi-supervisor abort <name>` 决定。");
 
 	const timer = setInterval(() => {
@@ -115,15 +111,6 @@ if (cmd === "serve") {
 } else if (cmd === "blocked") {
 	const tasks = ((await apiGet("/api/tasks")).tasks || []).filter((t) => t.state === "blocked");
 	printTable(tasks);
-} else if (cmd === "list") {
-	console.log(JSON.stringify((await apiGet("/api/tasks")).tasks || [], null, 2));
-} else if (cmd === "show") {
-	const name = args[0];
-	if (!name) {
-		console.error("用法: pi-supervisor show <name>");
-		process.exit(1);
-	}
-	console.log(JSON.stringify(await apiGet(`/api/tasks/${encodeURIComponent(name)}`), null, 2));
 } else if (cmd === "review") {
 	const name = args[0];
 	if (!name) {
@@ -138,23 +125,13 @@ if (cmd === "serve") {
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/abort`)));
-} else if (cmd === "keep" || cmd === "notify") {
+} else if (cmd === "keep") {
 	const [name, ...rest] = args;
 	if (!name) {
 		console.error(`用法: pi-supervisor ${cmd} <name> "原因"`);
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/judge`, { decision: cmd, reason: rest.join(" ") })));
-} else if (cmd === "manage" || cmd === "unmanage") {
-	const name = args[0];
-	if (!name) {
-		console.error(`用法: pi-supervisor ${cmd} <name>`);
-		process.exit(1);
-	}
-	console.log(JSON.stringify(await apiPost("/api/managed", { name, on: cmd === "manage" })));
-} else if (cmd === "managed") {
-	const names = (await apiGet("/api/managed")).names || [];
-	console.log(names.length ? names.join("\n") : "(未设置白名单：全部纳入管理)");
 } else if (cmd === "watch") {
 	const wait = Math.min(Math.max(Number(args[0] || 20), 0), 300);
 	const { anomalies = [] } = await apiGet(`/api/anomalies?wait=${wait}`);
@@ -173,12 +150,9 @@ if (cmd === "serve") {
 			console.log(t ? buildReview(t) : JSON.stringify(a, null, 2));
 		}
 	}
-} else if (cmd === "tick") {
-	const { actions = [] } = await apiPost("/api/tick");
-	if (!actions.length) console.log("没有需要处理的任务。");
 } else {
 	console.log(
-		"用法: pi-supervisor <serve|status|blocked|watch [秒]|managed|manage <name>|unmanage <name>|list|show <name>|review <name>|abort <name>|keep <name> \"原因\"|notify <name> \"原因\"|tick>",
+		"用法: pi-supervisor <serve|status|blocked|watch [秒]|review <name>|abort <name>|keep <name> \"原因\">",
 	);
 	process.exit(1);
 }

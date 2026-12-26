@@ -1,5 +1,4 @@
 // 台账：全内存。**不落盘** —— 状态是易失的，重启即清空。
-// 白名单是配置，不在这里：交给 settings.js（落盘）。
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 
@@ -7,12 +6,11 @@ const rid = (p) => `${p}_${Date.now().toString(36)}_${crypto.randomBytes(4).toSt
 const now = () => Date.now();
 
 export class Store extends EventEmitter {
-	constructor({ settings = null } = {}) {
+	constructor() {
 		super();
 		this.setMaxListeners(0);
 		this.tasks = new Map();
 		this.seq = 0;
-		this.settings = settings;
 	}
 
 	/** 按名字取任务；没有就建一个 */
@@ -28,7 +26,6 @@ export class Store extends EventEmitter {
 				blocker: null,
 				tool: null,
 				result: "",
-				attempts: 0,
 				startedAt: now(),
 				updatedAt: now(),
 			};
@@ -54,7 +51,6 @@ export class Store extends EventEmitter {
 		if (!t) return null;
 		t.state = state;
 		t.blocker = blocker;
-		if (blocker) t.attempts = (t.attempts || 0) + 1;
 		t.updatedAt = now();
 		this.emit("task", t);
 		return t;
@@ -73,7 +69,7 @@ export class Store extends EventEmitter {
 		return t;
 	}
 
-	/** 记监工的结论（keep / notify） */
+	/** 记监工的结论（keep） */
 	setJudged(name, judgment) {
 		const t = this.tasks.get(name);
 		if (!t) return null;
@@ -87,22 +83,5 @@ export class Store extends EventEmitter {
 	nextSeq() {
 		this.seq += 1;
 		return this.seq;
-	}
-
-	// ---- 纳入管理（委托给 settings，配置落盘）----
-	isManaged(name) {
-		return this.settings ? this.settings.isManaged(name) : true;
-	}
-
-	manage(name) {
-		return this.settings ? this.settings.manage(name) : [];
-	}
-
-	unmanage(name) {
-		return this.settings ? this.settings.unmanage(name) : [];
-	}
-
-	listManaged() {
-		return this.settings ? this.settings.listManaged() : [];
 	}
 }
