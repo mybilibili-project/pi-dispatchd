@@ -79,6 +79,8 @@ export default function (pi) {
 	function runCommands(commands) {
 		for (const c of commands) {
 			if (c.action === "abort") {
+				// 中止是终态：不再上报回合（不管当时在不在跑）
+				objective = null;
 				try {
 					if (!liveCtx || liveCtx.isIdle?.() === true) continue;
 					liveCtx.abort();
