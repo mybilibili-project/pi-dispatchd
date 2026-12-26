@@ -66,3 +66,20 @@ describe("台账：纯内存", () => {
 		assert.equal(s.nextSeq(), 2);
 	});
 });
+
+describe("台账边界", () => {
+	test("setJudged 未知会话返回 null", () => {
+		const s = new Store();
+		assert.equal(s.setJudged("nobody", { decision: "keep" }), null);
+	});
+
+	test("setState 未知会话返回 null", () => {
+		const s = new Store();
+		assert.equal(s.setState("nobody", "blocked", { kind: "x" }), null);
+	});
+
+	test("addBlock 未知会话返回 null", () => {
+		const s = new Store();
+		assert.equal(s.addBlock("nobody", { at: 1, kind: "x" }), null);
+	});
+});

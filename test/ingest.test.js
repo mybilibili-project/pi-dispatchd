@@ -66,3 +66,38 @@ describe("上报 → 台账", () => {
 		assert.throws(() => ingest(store, { event: "turn_start" }), /name required/);
 	});
 });
+
+describe("把目标交给监工（台账字段）", () => {
+	test("register：目标进台账，回合清零，状态回 idle", () => {
+		const store = boot();
+		const t = ingest(store, { name: "pi-a", event: "register", objective: "统一 seen" }, 10);
+		assert.equal(t.objective, "统一 seen");
+		assert.equal(t.rounds, 0);
+		assert.equal(t.state, "idle");
+	});
+
+	test("round：记回合号 + 最后一条消息，清掉在飞的工具", () => {
+		const store = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "g" }, 0);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1);
+		const t = ingest(store, { name: "pi-a", event: "round", rounds: 3, text: "改了 3 处" }, 2);
+		assert.equal(t.rounds, 3);
+		assert.equal(t.lastText, "改了 3 处");
+		assert.equal(t.tool, null, "回合结束，不可能还有工具在飞");
+		assert.equal(t.state, "idle");
+	});
+
+	test("round 没带 objective 时不冲掉已登记的目标", () => {
+		const store = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "原目标" }, 0);
+		const t = ingest(store, { name: "pi-a", event: "round", rounds: 1, text: "x" }, 1);
+		assert.equal(t.objective, "原目标");
+	});
+
+	test("release：目标清空", () => {
+		const store = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "g" }, 0);
+		const t = ingest(store, { name: "pi-a", event: "release" }, 1);
+		assert.equal(t.objective, null);
+	});
+});

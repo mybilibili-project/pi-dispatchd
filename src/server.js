@@ -10,17 +10,23 @@ const json = (res, status, obj) => {
 const readBody = (req, limit = 1_000_000) =>
 	new Promise((resolve, reject) => {
 		let size = 0;
+		let tooLarge = false;
 		const chunks = [];
 		req.on("data", (c) => {
 			size += c.length;
 			if (size > limit) {
-				reject(new Error("body too large"));
-				req.destroy();
+				// 丢掉已收的，剩下的照收不存；等对方发完再回 413。
+				// 直接 destroy 会让客户端只看到 ECONNRESET。
+				tooLarge = true;
+				chunks.length = 0;
 				return;
 			}
-			chunks.push(c);
+			if (!tooLarge) chunks.push(c);
 		});
-		req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+		req.on("end", () => {
+			if (tooLarge) reject(Object.assign(new Error("body too large"), { status: 413 }));
+			else resolve(Buffer.concat(chunks).toString("utf8"));
+		});
 		req.on("error", reject);
 	});
 
@@ -59,7 +65,7 @@ export function createServer({
 				return json(res, 200, { ok: true, task: { name: task.name, state: task.state } });
 			} catch (e) {
 				log("[report] " + (e?.message || e));
-				return json(res, 400, { ok: false, error: String(e?.message || e) });
+				return json(res, e?.status || 400, { ok: false, error: String(e?.message || e) });
 			}
 		}
 

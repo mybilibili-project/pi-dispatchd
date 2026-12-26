@@ -232,7 +232,7 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 
 验证：
 
-- `npm test` —— 55 个用例通过
+- `npm test` —— 105 个用例通过
 
 已删除：
 

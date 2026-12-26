@@ -199,3 +199,132 @@ describe("把目标交给监工（/supervise）", () => {
 		assert.equal((r.json.anomalies || []).filter((a) => a.name === "pi-g2").length, 0, "解除后不再产生回合异常");
 	});
 });
+
+describe("目标不注入上下文（核心不变量）", () => {
+	let d;
+	before(async () => {
+		d = await bootDaemon();
+	});
+	after(async () => {
+		await d.close();
+	});
+
+	test("/supervise 只登记，不往会话里塞任何东西", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-n1";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.commands.get("supervise").handler("一个很长的终极目标……", fake.ctx);
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-n1")).json?.objective === "一个很长的终极目标……",
+			{ label: "registered" },
+		);
+
+		assert.equal(fake.sent.length, 0, "登记目标不该往会话里塞消息（目标只在监工台账里）");
+	});
+
+	test("continue 不带文本 → 默认“继续。”", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-n2";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.commands.get("supervise").handler("g", fake.ctx);
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-n2")).json?.objective === "g",
+			{ label: "registered" },
+		);
+
+		await post(d.base, "/api/tasks/pi-n2/continue", { text: "" });
+		await waitFor(async () => fake.sent.length > 0, { label: "continue delivered" });
+		assert.equal(fake.sent[0].msg.content, "继续。");
+	});
+
+	test("监工 done 之后，回合结束不再上报", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-n3";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.commands.get("supervise").handler("g", fake.ctx);
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-n3")).json?.objective === "g",
+			{ label: "registered" },
+		);
+
+		await post(d.base, "/api/tasks/pi-n3/done", {});
+		// 不能去 GET /api/commands 探——那是 claim-on-return，会把命令抢走。
+		// 直接等插件的轮询周期（POLL_MS=30）把它取走。
+		await sleep(200);
+
+		await fake.fire("agent_settled");
+		await sleep(120);
+		const r = await get(d.base, "/api/anomalies?wait=0&peek=1");
+		const mine = (r.json.anomalies || []).filter((a) => a.name === "pi-n3");
+		assert.equal(mine.length, 0, `done 之后解除监管，不再产生回合异常：${JSON.stringify(mine)}`);
+	});
+});
+
+describe("插件生命周期", () => {
+	let d;
+	before(async () => {
+		d = await bootDaemon();
+	});
+	after(async () => {
+		await d.close();
+	});
+
+	test("session_shutdown 停掉命令轮询（abort 不再被取走）", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-l1";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.fire("tool_execution_start", { toolCallId: "c1", toolName: "bash" });
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-l1")).json?.tool?.name === "bash",
+			{ label: "tool up" },
+		);
+
+		await fake.fire("session_shutdown");
+		await post(d.base, "/api/tasks/pi-l1/abort", {});
+		await sleep(150);
+
+		const r = await get(d.base, "/api/commands?name=pi-l1");
+		assert.equal(r.json.commands.length, 1, "轮询已停，命令还在队列里");
+		assert.equal(fake.aborts.length, 0, "不该再调 abort");
+	});
+
+	test("message_end 只记 assistant 文本（user 不覆盖）", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-l2";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "assistant 说的" }] } });
+		await fake.fire("message_end", { message: { role: "user", content: "用户说的" } });
+		await fake.fire("agent_settled");
+
+		const t = await waitFor(async () => {
+			const r = await get(d.base, "/api/tasks/pi-l2");
+			return r.json?.result ? r.json : null;
+		}, { label: "settled recorded" });
+		assert.equal(t.result, "assistant 说的");
+	});
+});

@@ -12,7 +12,7 @@ export function buildReview(task, { now = Date.now() } = {}) {
 		`会话: ${task.name}`,
 		`cwd: ${task.cwd || "-"}`,
 		`状态: ${task.state}`,
-		`场景: ${scenario ? scenario.label : "-"}  ${task.blocker?.detail || ""}`,
+		`场景: ${scenario ? scenario.label : task.blocker?.kind || "-"}  ${task.blocker?.detail || ""}`,
 		`已阻塞: ${blockedSecs}s`,
 		`历史: ${blocks.length} 次`,
 		task.judged ? `上次判断: ${task.judged.decision} —— ${task.judged.reason || ""}` : "上次判断: 无",

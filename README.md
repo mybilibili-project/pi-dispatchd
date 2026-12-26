@@ -119,7 +119,7 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 ## 测试
 
 ```bash
-npm test              # 55 个用例
+npm test              # 105 个用例
 ```
 
 ## 旧代码

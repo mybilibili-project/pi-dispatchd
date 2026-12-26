@@ -24,13 +24,13 @@ function printTable(tasks) {
 		return;
 	}
 	const now = Date.now();
-	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 11), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
+	console.log(pad("NAME", 18), pad("STATE", 9), pad("KIND", 13), pad("SINCE", 10), pad("BLOCKS", 7), "CWD");
 	for (const t of tasks) {
 		const since = t.blocker ? fmtDur(now - t.blocker.since) : fmtDur(now - t.updatedAt);
 		console.log(
 			pad(t.name, 18),
 			pad(t.state, 9),
-			pad(t.blocker?.kind || "-", 11),
+			pad(t.blocker?.kind || "-", 13),
 			pad(since, 10),
 			pad((t.blocks || []).length, 7),
 			t.cwd || "-",
