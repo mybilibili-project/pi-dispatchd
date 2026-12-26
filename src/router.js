@@ -1,43 +1,50 @@
-// 调度循环：只读台账，只记账，不做任何处置。
-// 问题清单见 src/problems.js —— 目前只有一种：工具卡住。
-import { HUNG_MS } from "./config.js";
-import { PROBLEMS } from "./problems.js";
+// 判定层：场景表驱动。只记账，不做任何处置。
+// 场景见 src/scenarios/ —— 加场景不用改这里。
+import { deadlineScenarios, eventScenarios } from "./scenarios/index.js";
 
-/**
- * 纯判定：给定任务与阈值，返回 {kind, detail} 或 null。
- * 只有「工具开始后 HUNG_MS 没结束」这一种。
- */
-export function classify(task, nowMs, { hungMs = HUNG_MS } = {}) {
-	if (!task) return null;
-	if (!task.tool || !Number.isFinite(task.tool.startedAt)) return null;
+export function createRouter(store, { log = console.log, now = Date.now } = {}) {
+	/**
+	 * 记一次问题。同一个场景 + 同一个主体（同一个工具调用 / 同一回合）只记一次，
+	 * 否则每回合都会被上一次没处理完的 blocker 吃掉。
+	 */
+	function record(task, scenario) {
+		const subject = scenario.subject ? String(scenario.subject(task) ?? "") : "";
+		const key = `${scenario.id}:${subject}`;
+		if (task.blocker?.key === key) return null;
 
-	const elapsed = nowMs - task.tool.startedAt;
-	if (elapsed <= hungMs) return null;
+		const at = now();
+		const detail = scenario.detail(task);
+		store.setState(task.name, "blocked", { kind: scenario.id, key, detail, since: at });
+		store.addBlock(task.name, { at, kind: scenario.id, detail });
 
-	const secs = Math.round(elapsed / 1000);
-	return { kind: "tool-stuck", detail: PROBLEMS["tool-stuck"].detail(task) || `工具已运行 ${secs}s` };
-}
+		const anomaly = { seq: store.nextSeq(), name: task.name, scenario: scenario.id, kind: scenario.id, detail, at };
+		store.emit("anomaly", anomaly);
+		log(`[问题] #${anomaly.seq} ${task.name} ${scenario.id} ${detail}`);
+		return anomaly;
+	}
 
-export function createRouter(store, { hungMs = HUNG_MS, log = console.log } = {}) {
-	function tick(nowMs = Date.now()) {
+	/** 事件驱动：插件推上来一个事件（如 round = 回合结束） */
+	function onEvent(task, eventName) {
 		const actions = [];
-		for (const task of store.list()) {
-			const verdict = classify(task, nowMs, { hungMs });
-			if (!verdict) continue;
-
-			// 同一个问题不重复记账
-			const same = task.state === "blocked" && task.blocker?.kind === verdict.kind;
-			if (same) continue;
-
-			store.setState(task.name, "blocked", { kind: verdict.kind, detail: verdict.detail, since: nowMs });
-			store.addBlock(task.name, { at: nowMs, kind: verdict.kind, tool: task.tool?.name || "", detail: verdict.detail });
-
-			const anomaly = { seq: store.nextSeq(), name: task.name, kind: verdict.kind, detail: verdict.detail, at: nowMs };
-			store.emit("anomaly", anomaly);
-			actions.push(anomaly);
-			log(`[问题] #${anomaly.seq} ${task.name} ${verdict.kind} ${verdict.detail}`);
+		for (const scenario of eventScenarios()) {
+			if (scenario.on !== eventName) continue;
+			if (!scenario.requires(task)) continue;
+			const anomaly = record(task, scenario);
+			if (anomaly) actions.push(anomaly);
 		}
 		return actions;
 	}
-	return { tick };
+
+	/** 截止时间驱动：某个工具到点还没结束 */
+	function onDeadline(name) {
+		const task = store.get(name);
+		if (!task) return null;
+		for (const scenario of deadlineScenarios()) {
+			if (!scenario.requires(task)) continue;
+			return record(task, scenario);
+		}
+		return null;
+	}
+
+	return { onEvent, onDeadline };
 }

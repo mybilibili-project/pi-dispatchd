@@ -44,11 +44,35 @@ export function ingest(store, report, nowMs = Date.now()) {
 			break;
 
 		case "settled":
-			// 一轮结束 = 空闲等人。是否"做完"调度台不知道，也不猜。
+			// 一个回合真正结束（模型停了，控制权交还）。是否“做完”调度台不知道，也不猜。
 			patch.tool = null;
 			patch.state = "idle";
 			patch.blocker = null;
 			patch.result = report.text ? String(report.text).slice(-400) : "";
+			break;
+
+		// 登记目标：目标只在监工台账里，模型侧不常驻
+		case "register":
+			patch.objective = String(report.objective || "");
+			patch.rounds = 0;
+			patch.state = "idle";
+			patch.blocker = null;
+			break;
+
+		case "release":
+			patch.objective = null;
+			patch.state = "idle";
+			patch.blocker = null;
+			break;
+
+		// 回合结束上报：给监工判断“是否继续”的材料
+		case "round":
+			if (report.objective) patch.objective = String(report.objective);
+			patch.rounds = Number(report.rounds) || 1;
+			patch.lastText = report.text ? String(report.text) : "";
+			patch.tool = null;
+			patch.state = "idle";
+			patch.blocker = null;
 			break;
 
 		default:

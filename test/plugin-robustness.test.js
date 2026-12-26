@@ -62,7 +62,7 @@ test("调度台返回 500 / 非 JSON：静默失败，不抛", async () => {
 });
 
 test("abort 撞 stale ctx：异常被吞掉，不崩", async () => {
-	const d = await bootDaemon({ tickMs: 20 });
+	const d = await bootDaemon();
 	cleanups.push(d.close);
 
 	process.env.SUPERVISOR_URL = d.base;
@@ -90,7 +90,7 @@ test("abort 撞 stale ctx：异常被吞掉，不崩", async () => {
 });
 
 test("idle 时收到 abort：不调 abort", async () => {
-	const d = await bootDaemon({ tickMs: 20 });
+	const d = await bootDaemon();
 	cleanups.push(d.close);
 
 	process.env.SUPERVISOR_URL = d.base;
@@ -115,7 +115,7 @@ test("idle 时收到 abort：不调 abort", async () => {
 });
 
 test("事件洪峰：100 次 tool 起停不崩、台账最终一致", async () => {
-	const d = await bootDaemon({ tickMs: 20 });
+	const d = await bootDaemon();
 	cleanups.push(d.close);
 
 	process.env.SUPERVISOR_URL = d.base;

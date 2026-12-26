@@ -2,6 +2,8 @@
 // 照搬 agentlink 的「假 Pi 记录调用」思路——不启真 pi、不耗 token、不碰会话文件。
 export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = false } = {}) {
 	const handlers = new Map();
+	const commands = new Map();
+	const notices = [];
 	const aborts = [];
 	const sent = [];
 	let abortThrows = false;
@@ -15,6 +17,7 @@ export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = fal
 		},
 		cwd,
 		isIdle: () => isIdle,
+		ui: { notify: (text) => notices.push(text) },
 		abort: () => {
 			if (abortThrows) throw new Error("extension ctx is stale");
 			aborts.push(Date.now());
@@ -29,11 +32,16 @@ export function makeFakePi({ sessionId = "sid-test", cwd = "/work/x", idle = fal
 			if (sendThrows) throw new Error("send failed");
 			sent.push({ msg, opts });
 		},
+		registerCommand: (name, def) => {
+			commands.set(name, def);
+		},
 	};
 
 	return {
 		pi,
 		handlers,
+		commands,
+		notices,
 		aborts,
 		sent,
 		ctx,

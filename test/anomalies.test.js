@@ -5,7 +5,7 @@ import { bootDaemon, post, get, sleep } from "./helpers/server.js";
 
 async function trigger(d, name = "pi-a") {
 	await post(d.base, "/api/report", { name, event: "tool_start", toolName: "bash" });
-	d.router.tick(Date.now() + 10_000_000);
+	d.router.onDeadline(name);
 }
 
 describe("问题队列", () => {
@@ -81,11 +81,11 @@ describe("问题队列", () => {
 		}
 	});
 
-	test("同一类问题重复 tick 不重复入队", async () => {
+	test("同一个工具只入队一次", async () => {
 		const d = await bootDaemon({ hungMs: 1000 });
 		try {
 			await trigger(d);
-			d.router.tick(Date.now() + 20_000_000);
+			d.router.onDeadline("pi-a");
 			const { json } = await get(d.base, "/api/anomalies?wait=0&peek=1");
 			assert.equal(json.anomalies.length, 1);
 		} finally {

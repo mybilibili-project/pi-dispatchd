@@ -12,7 +12,7 @@ const load = async () => (await import(`../plugins/pi/pi-supervisor/index.ts?cas
 describe("pi 扩展 → 调度台", () => {
 	let d;
 	before(async () => {
-		d = await bootDaemon({ tickMs: 20 });
+		d = await bootDaemon();
 	});
 	after(async () => {
 		await d.close();
@@ -125,5 +125,77 @@ describe("pi 扩展 → 调度台", () => {
 		await sleep(150);
 		const { json } = await get(d.base, "/api/tasks");
 		assert.ok(!json.tasks.some((t) => t.name === ""), "不该出现空名字任务");
+	});
+});
+
+describe("把目标交给监工（/supervise）", () => {
+	let d;
+	before(async () => {
+		d = await bootDaemon();
+	});
+	after(async () => {
+		await d.close();
+	});
+
+	test("登记目标 → 回合结束上报 → 监工 continue 注入一句指令", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-g1";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.commands.get("supervise").handler("把 operators.ts 的 seen 统一", fake.ctx);
+
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-g1")).json?.objective === "把 operators.ts 的 seen 统一",
+			{ label: "objective registered" },
+		);
+
+		// 回合真正结束：模型停了，控制权交还
+		await fake.fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "改完了 3 处 seen" }] } });
+		await fake.fire("agent_settled");
+
+		const anomaly = await waitFor(
+			async () => {
+				const r = await get(d.base, "/api/anomalies?wait=0&peek=1");
+				return (r.json.anomalies || []).find((a) => a.kind === "round-review") || null;
+			},
+			{ label: "round-review anomaly" },
+		);
+		assert.match(anomaly.detail, /第 1 回合/);
+
+		// 监工：继续，并给一句具体指令（不是重发目标全文）
+		await post(d.base, "/api/tasks/pi-g1/continue", { text: "下一步把剩下 2 处也统一" });
+		await waitFor(async () => fake.sent.length > 0, { label: "continue delivered" });
+		assert.equal(fake.sent[0].msg.content, "下一步把剩下 2 处也统一");
+		assert.equal(fake.sent[0].opts.triggerTurn, true);
+	});
+
+	test("/supervise off 解除监管：之后不再上报回合", async () => {
+		process.env.SUPERVISOR_URL = d.base;
+		process.env.SUPERVISOR_NAME = "pi-g2";
+		process.env.SUPERVISOR_POLL_MS = "30";
+		const plugin = await load();
+		const fake = makeFakePi();
+		plugin(fake.pi);
+
+		await fake.fire("session_start");
+		await fake.commands.get("supervise").handler("目标 A", fake.ctx);
+		await waitFor(
+			async () => (await get(d.base, "/api/tasks/pi-g2")).json?.objective === "目标 A",
+			{ label: "registered" },
+		);
+
+		await fake.commands.get("supervise").handler("off", fake.ctx);
+		await waitFor(async () => (await get(d.base, "/api/tasks/pi-g2")).json?.objective === null, {
+			label: "released",
+		});
+
+		await fake.fire("agent_settled");
+		await sleep(120);
+		const r = await get(d.base, "/api/anomalies?wait=0&peek=1");
+		assert.equal((r.json.anomalies || []).filter((a) => a.name === "pi-g2").length, 0, "解除后不再产生回合异常");
 	});
 });

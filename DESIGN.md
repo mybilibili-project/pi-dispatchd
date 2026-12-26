@@ -73,17 +73,53 @@ agent 进程 ──事件──▶ 台账（一个 json） ◀──轮询──
 
 ---
 
-## 4. 三类阻塞
+## 4. 场景表（v2.5 起）
 
-| kind | 谁发现 | 处置 |
+**场景是唯一的一等公民。** 每个场景声明「怎么触发 / 要什么材料 / 监工能用哪些命令」，
+加新场景 = `src/scenarios/` 加一个文件 + 注册表一行，不动 router / server / CLI。
+
+```js
+export default {
+  id, trigger: "event" | "deadline", requires, subject, detail, review, decisions
+}
+```
+
+| 场景 | trigger | 触发点 | 材料 | 监工可用 |
+|---|---|---|---|---|
+| `tool-stuck` | deadline | `tool_execution_start` 武装，`tool_execution_end` 取消 | 工具名/已运行/历史 | `abort` / `keep` |
+| `round-review` | event | `agent_settled`（回合结束，控制权交还） | 目标 + agent 最后一条消息 | `continue "指令"` / `done` / `abort` |
+
+**没有任何轮询。** 空闲时一个定时器都没有。
+
+### 两个粒度（别混）
+
+| 单位 | 边界 | 需要人吗 |
 |---|---|---|
-| `human` | `ui_prompt_start` / `ui_prompt_end` | 问你 |
-| ~~`semantic`~~ | 已删除（普通会话不输出 `RESULT:`，是噪音） | — |
-| `hung` | `tool_execution_start` 后 T 秒无 `tool_execution_end` | `ctx.abort()` 杀进程树 |
+| 内部轮 turn | 一次 API 请求 + 它引发的全部工具调用 | ❌ 不需要 |
+| **回合 round** | `prompt()` → `agent_settled`（模型真停） | 一个回合包含很多内部轮 |
 
-三行进**同一张表、同一面阻塞墙**。区别只在谁来发现、怎么杀。
+源码事实（`packages/agent/src/agent-loop.ts:189-296`）：
+下一轮的唯一条件是 `hasMoreToolCalls`（模型还想调工具），跟人无关；
+`runAgentLoopContinue` 能在**没有任何 prompt** 的情况下直接 `agent_start + turn_start`。
+真正停下来是 `agent-session.ts:2062-2080`：重试/压缩/队列/扩展 continue 全部耗尽后 `agent_settled`，
+此时 `isIdle === true`，用户才能输入。
 
-`hung` 是最恶劣的一种：`agent_settled` 不触发、`ui_prompt_start` 不触发、agent 自己都不知道自己被卡了。只能靠外部看门狗。
+### 目标在监工台账里，不在模型上下文里
+
+```
+/supervise <目标>  → 登记；之后每回合结束都问监工
+```
+
+模型侧**零常驻、零重放**：目标不写进系统提示、不每回合重发。
+监工看「目标 + agent 最后一条消息」决定：
+
+| 决定 | 动作 |
+|---|---|
+| `continue "下一步做什么"` | 插件**只注入这一句**（`sendMessage({triggerTurn:true})`） |
+| `done` | 确认完成，解除监管 |
+| `abort` | `ctx.abort()` 杀进程树 |
+
+这就是把「模型自己判断完没完」换成「监工判断」，同时不再每回合重灌一大段目标。
 
 ---
 
@@ -145,16 +181,17 @@ if ("tool_execution_start" === t.type) {
 
 ---
 
-## 6. 看门狗
+## 6. 截止时间：事件武装，不轮询
 
 ```js
-const startedAt = new Map()
-pi.on("tool_execution_start", (e) => startedAt.set(e.toolCallId, performance.now()))
-pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
-// 定时检查：now - startedAt > T 且 id 仍在 map 里 → hung
+// 工具开始 → 挂一个一次性 deadline；工具结束 → 取消。空闲时零定时器。
+tool_execution_start → deadlines.arm(name)     // setTimeout(HUNG_MS)
+tool_execution_end   → deadlines.disarm(name)  // clearTimeout
+到点 → router.onDeadline(name) → 记账 + 发异常
 ```
 
-成本一行。pi-web 已证明这个模式可行——它就是靠 `startedAt` + 每秒重绘在浏览器里显示 `Elapsed`。
+不扫台账、不跑 tick。卡死本质上只能靠时钟判（**没有事件本身就是信号**），
+但时钟只存在于“有工具在飞”的那段时间里。
 
 ---
 
@@ -178,37 +215,40 @@ pi.on("tool_execution_end",   (e) => startedAt.delete(e.toolCallId))
 - `pi-retry-kit`（chentianxiong123）—— 失败分类"只信数字状态码不信文本"；`activeCtx` 模式（闭包不捕获 ctx，防 stale ctx 崩溃）
 - pi 源码 `/mnt/shared/ref-project/agent/pi-agent` —— 事件类型、扩展钩子、计时器
 
-## 9. 实现状态（v0.1，2026-12-21）
+## 9. 实现状态（v2.5，2026-12-26）
 
 已落地：
 
 | 文件 | 职责 |
 |---|---|
+| `src/scenarios/*.js` | **场景表**：tool-stuck（deadline）/ round-review（event） |
+| `src/deadline.js` | 事件武装的一次性截止时间，零轮询 |
 | `src/store.js` | 台账，纯内存（不落盘） |
-| `src/ingest.js` | 上报 → 台账（只记事实） |
-| `src/router.js` | 判定 tool-stuck，写回台账 |
-| `src/server.js` | HTTP API + abort 命令通道 |
-| `src/index.js` | CLI：serve / status / blocked / watch / review / abort / keep |
-| `plugins/pi/pi-supervisor/index.ts` | pi 扩展：上报；工具在飞时轮询 abort |
+| `src/ingest.js` | 上报 → 台账（含 register / round / release） |
+| `src/router.js` | 按场景表判定，写回台账 |
+| `src/server.js` | HTTP API + abort / continue / done 命令通道 |
+| `src/index.js` | CLI：serve / status / blocked / watch / review / abort / continue / done / keep |
+| `plugins/pi/pi-supervisor/index.ts` | pi 扩展：上报；`/supervise`；轮询命令通道 |
 
 验证：
 
-- `npm test` —— 49 个用例通过
+- `npm test` —— 55 个用例通过
 
 已删除：
 
 - 白名单 / `settings.js` / `~/.pi-supervisor/config.json`（默认全部纳入）
-- `notify` 命令（和 keep 行为完全相同，并不通知任何人）
-- `tick` / `/api/tick`（判定本来就每 5 秒自动跑）
+- `notify` 命令（和 keep 行为完全相同）
+- `tick` / `/api/tick` / `TICK_MS` 轮询
 - `/api/events` SSE（无消费者）
 - `list` / `show`（和 `status` / `review` 重叠）
 - 人应答回流（`POST /api/tasks/:name/answer`）
 - 侧车适配器残留：`hello` / `external` 分支
+- `problems.js`（被 `src/scenarios/` 取代）
+- goal 模式全部内容（`goal.ts` / `goal-state.ts` / `usage.ts` / `vendor/pi-goal`）
 
 未做：
 
 - 面板
-- 轮次监管（`turn_start` / `turn_end` 上报 + `no-progress` / `flapping` 判定）
 
 ### 测试框架（移植自 agentlink）
 

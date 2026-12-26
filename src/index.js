@@ -4,7 +4,8 @@ import { createRouter } from "./router.js";
 import { createServer } from "./server.js";
 import { CommandQueue } from "./commands.js";
 import { buildReview } from "./supervisor.js";
-import { HOST, PORT, TICK_MS, HUNG_MS, SELF_URL } from "./config.js";
+import { HOST, PORT, HUNG_MS, SELF_URL } from "./config.js";
+import { createDeadlines } from "./deadline.js";
 
 const BASE = SELF_URL.replace(/\/+$/, "");
 const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
@@ -77,25 +78,18 @@ async function apiPost(p, payload) {
 async function serve() {
 	const store = new Store();
 	const queue = new CommandQueue();
-	const router = createRouter(store, { hungMs: HUNG_MS });
-	const server = createServer({ store, commands: queue });
+	const router = createRouter(store);
+	// 卡死靠事件武装的截止时间判，不轮询：工具开始时挂一个，结束时取消。
+	const deadlines = createDeadlines({ ms: HUNG_MS, onFire: (name) => router.onDeadline(name) });
+	const server = createServer({ store, commands: queue, router, deadlines });
 
 	await new Promise((resolve) => server.listen(PORT, HOST, resolve));
 	console.log(`pi-supervisor 监听 http://${HOST}:${PORT}`);
-	console.log(`台账：纯内存，不落盘  工具卡住阈值=${fmtDur(HUNG_MS)} tick=${TICK_MS}ms`);
-	console.log("只记账，不动手。杀不杀由监工用 `pi-supervisor abort <name>` 决定。");
-
-	const timer = setInterval(() => {
-		try {
-			router.tick();
-		} catch (e) {
-			console.error("[router]", e);
-		}
-	}, TICK_MS);
-	timer.unref?.();
+	console.log(`台账：纯内存，不落盘  工具卡住阈值=${fmtDur(HUNG_MS)}（事件武装，不轮询）`);
+	console.log("只记账，不动手。杀不杀、继不继续，由监工用 CLI 决定。");
 
 	const shutdown = () => {
-		clearInterval(timer);
+		deadlines.clear();
 		server.close(() => process.exit(0));
 	};
 	process.on("SIGINT", shutdown);
@@ -125,6 +119,20 @@ if (cmd === "serve") {
 		process.exit(1);
 	}
 	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/abort`)));
+} else if (cmd === "continue") {
+	const [name, ...rest] = args;
+	if (!name) {
+		console.error(`用法: pi-supervisor continue <name> "下一步做什么"`);
+		process.exit(1);
+	}
+	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/continue`, { text: rest.join(" ") })));
+} else if (cmd === "done") {
+	const [name, ...rest] = args;
+	if (!name) {
+		console.error("用法: pi-supervisor done <name>");
+		process.exit(1);
+	}
+	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/done`, { reason: rest.join(" ") })));
 } else if (cmd === "keep") {
 	const [name, ...rest] = args;
 	if (!name) {
@@ -152,7 +160,7 @@ if (cmd === "serve") {
 	}
 } else {
 	console.log(
-		"用法: pi-supervisor <serve|status|blocked|watch [秒]|review <name>|abort <name>|keep <name> \"原因\">",
+		"用法: pi-supervisor <serve|status|blocked|watch [秒]|review <name>|abort <name>|continue <name> \"指令\"|done <name>|keep <name> \"原因\">",
 	);
 	process.exit(1);
 }

@@ -4,6 +4,7 @@ import net from "node:net";
 import { Store } from "../../src/store.js";
 import { createServer } from "../../src/server.js";
 import { createRouter } from "../../src/router.js";
+import { createDeadlines } from "../../src/deadline.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,35 +42,26 @@ export const get = (base, p) =>
 
 /**
  * 起一个隔离的调度台。纯内存台账 + 随机端口，互不干扰。
- * tickMs > 0 时自动跑调度循环。
+ * hungMs 决定「工具卡住」的截止时间；测试里可以直接 deadlines.arm(name, ms) 触发。
  */
-export async function bootDaemon({ hungMs = 120_000, tickMs = 0 } = {}) {
+export async function bootDaemon({ hungMs = 120_000 } = {}) {
 	const store = new Store();
-	const router = createRouter(store, { hungMs, log: () => {} });
-	const server = createServer({ store, log: () => {} });
+	const router = createRouter(store, { log: () => {} });
+	const deadlines = createDeadlines({ ms: hungMs, onFire: (n) => router.onDeadline(n) });
+	const server = createServer({ store, log: () => {}, router, deadlines });
 	await new Promise((r) => server.listen(0, "127.0.0.1", r));
 	const port = server.address().port;
 
-	let timer = null;
-	if (tickMs > 0) {
-		timer = setInterval(() => {
-			try {
-				router.tick();
-			} catch {
-				// 测试里吞掉
-			}
-		}, tickMs);
-		timer.unref?.();
-	}
 
 	return {
 		store,
 		server,
+		deadlines,
 		router,
 		port,
 		base: `http://127.0.0.1:${port}`,
 		close: () => {
-			clearInterval(timer);
+			deadlines.clear();
 			return new Promise((r) => server.close(r));
 		},
 	};

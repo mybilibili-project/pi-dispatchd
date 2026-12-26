@@ -9,21 +9,40 @@
 1. **插件只上报**。不往会话里塞消息、不改请求。
 2. **调度台只记账**。发现问题只写台账，永远不自动处置。
 3. **只有监工能下令中止**。用 CLI，一条命令杀一个会话。
-4. **区分什么该落盘**。台账和问题队列是易失状态 → 内存；白名单是配置 → 落盘。
+4. **区分什么该落盘**。台账和问题队列是易失状态 → 内存。
 
-## 问题清单
+## 场景清单
 
-目前只有 **一种**：
+场景是唯一的一等公民：每个场景声明「怎么触发 / 要什么材料 / 监工能用哪些命令」。
+加新场景 = `src/scenarios/` 加一个文件 + 注册表一行。
 
-| 问题 | 判定 |
-|---|---|
-| `tool-stuck` 工具卡住 | 工具开始后超过 `HUNG_MS`（默认 2 分钟）没结束 |
+| 场景 | 触发 | 判定 | 监工可用 |
+|---|---|---|---|
+| `tool-stuck` 工具卡住 | **事件武装的截止时间**（`tool_execution_start` 挂一个，`tool_execution_end` 取消） | 工具超过 `HUNG_MS`（默认 **5 分钟**）没结束 | `abort` / `keep` |
+| `round-review` 回合结束 | **事件**（`agent_settled`：模型真停了，控制权交还） | 有登记目标就每回合问一次 | `continue "指令"` / `done` / `abort` |
 
-台账记录格式固定，以后加新问题只往 `src/problems.js` 加一行：
+没有任何轮询：空闲时一个定时器都没有。
+
+台账记录格式：
 
 ```
-pi-01a28d3b   tool-stuck   工具 bash 已运行 130s 未结束
+pi-01a28d3b   tool-stuck    工具 bash 已运行 320s 未结束
+pi-01a28d3b   round-review  第 3 回合结束，等监工判断是否继续
 ```
+
+## 目标交给监工（/supervise）
+
+目标不常驻模型上下文——它存在**监工台账**里：
+
+```
+/supervise <终极目标>      目标写进台账，之后每个回合结束都由监工判断是否继续
+/supervise off            退出监管
+```
+
+每个回合结束，监工只拿到两样东西：**目标 + agent 的最后一条消息**。
+它决定：`continue "下一步做什么"`（插件只注入这一句，不重发目标全文）/ `done` / `abort`。
+
+这就是把「模型自己判断完没完」换成「监工判断」，同时不再每回合重灌一大段目标。
 
 ## 快速开始
 
@@ -43,7 +62,9 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 | `watch [秒]` | 等新问题（长轮询，监工主循环用） |
 | `review <name>` | 问题详情 + 可用命令 |
 | `abort <name>` | **中止**：下发 abort，杀进程树 |
-| `keep <name> "原因"` | 放过，记结论 |
+| `keep <name> "原因"` | 放过工具卡住 |
+| `continue <name> "指令"` | **让模型继续**：只注入这一句 |
+| `done <name>` | 确认目标完成，解除监管 |
 | `serve` | 起守护进程 |
 
 ## 监工
@@ -65,7 +86,7 @@ pi-supervisor keep <name> "原因"   # 3b. 放过
 cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 ```
 
-它做两件事：**上报事件**、**执行 abort**。
+它做三件事：**上报事件**、**执行 abort**、**执行 continue（注入监工给的一句指令）**。
 
 只有被显式登记的会话才归监工管，登记之外的会话行为和以前完全一样。
 
@@ -76,8 +97,7 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 
 | 环境变量 | 默认 | 含义 |
 |---|---|---|
-| `SUPERVISOR_HUNG_MS` | `120000` | 工具卡住阈值 |
-| `SUPERVISOR_TICK_MS` | `5000` | 调度循环间隔 |
+| `SUPERVISOR_HUNG_MS` | `300000` | 工具卡住阈值（5 分钟） |
 | `SUPERVISOR_PORT` | `7788` | 监听端口 |
 | `SUPERVISOR_POLL_MS` | `3000` | 扩展轮询命令间隔 |
 
@@ -88,8 +108,10 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 | POST | `/api/report` | 扩展上报（只写台账） |
 | GET | `/api/tasks` | 全量台账 |
 | GET | `/api/tasks/:name` | 单任务 |
-| POST | `/api/tasks/:name/abort` | 中止 |
-| POST | `/api/tasks/:name/judge` | 记 keep |
+| POST | `/api/tasks/:name/abort` | 中止（杀进程树） |
+| POST | `/api/tasks/:name/continue` | 让模型继续，带一句指令 |
+| POST | `/api/tasks/:name/done` | 确认目标完成，解除监管 |
+| POST | `/api/tasks/:name/judge` | 记 keep（放过工具卡住） |
 | GET | `/api/anomalies?wait=&peek=` | 问题长轮询（取走即清；`peek=1` 只看不取） |
 | GET | `/api/commands?name=` | 扩展取命令 |
 | GET | `/healthz` | 健康检查 |
@@ -97,7 +119,7 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 ## 测试
 
 ```bash
-npm test              # 49 个用例
+npm test              # 55 个用例
 ```
 
 ## 旧代码

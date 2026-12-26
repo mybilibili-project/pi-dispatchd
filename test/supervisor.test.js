@@ -17,7 +17,7 @@ describe("调度台只记账，不处置", () => {
 	test("工具卡住只标记 blocked，不 abort、不下发命令", () => {
 		const { store, router } = boot();
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
-		router.tick(5000);
+		router.onDeadline("pi-a");
 
 		const t = store.get("pi-a");
 		assert.equal(t.state, "blocked");
@@ -29,10 +29,10 @@ describe("调度台只记账，不处置", () => {
 	test("反复卡住只累加历史，仍然不自动处置", () => {
 		const { store, router } = boot();
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
-		router.tick(5000);
+		router.onDeadline("pi-a");
 		ingest(store, { name: "pi-a", event: "tool_end" }, 6000);
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 7000);
-		router.tick(9000);
+		router.onDeadline("pi-a");
 
 		const t = store.get("pi-a");
 		assert.equal(t.blocks.length, 2);
@@ -42,7 +42,7 @@ describe("调度台只记账，不处置", () => {
 	test("工具结束 → 从 blocked 回到 running", () => {
 		const { store, router } = boot();
 		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
-		router.tick(5000);
+		router.onDeadline("pi-a");
 		assert.equal(store.get("pi-a").state, "blocked");
 
 		ingest(store, { name: "pi-a", event: "tool_end" }, 6000);
@@ -52,7 +52,7 @@ describe("调度台只记账，不处置", () => {
 });
 
 describe("监工材料（review）", () => {
-	test("不给会话文件路径，只给两条命令", () => {
+	test("工具卡住：不给会话文件路径，只给两条命令", () => {
 		const store = new Store();
 		ingest(
 			store,
@@ -65,10 +65,26 @@ describe("监工材料（review）", () => {
 		const text = buildReview(store.get("pi-a"), { now: 130_000 });
 		assert.doesNotMatch(text, /\/s\/a\.jsonl/, "不给会话文件路径：监工不该去读别人的会话");
 		assert.doesNotMatch(text, /sessionFile/);
-		assert.match(text, /历史阻塞: 1 次/);
+		assert.match(text, /场景: 工具卡住/);
+		assert.match(text, /历史: 1 次/);
 		assert.match(text, /pi-supervisor abort pi-a/);
 		assert.match(text, /pi-supervisor keep pi-a/);
 		assert.doesNotMatch(text, /notify/);
+	});
+
+	test("回合结束：材料只有目标 + agent 最后一条消息，命令是 continue/done/abort", () => {
+		const store = new Store();
+		ingest(store, { name: "pi-a", event: "register", objective: "把 seen 统一" }, 0);
+		ingest(store, { name: "pi-a", event: "round", rounds: 3, text: "改完了 3 处 seen" }, 1);
+		store.setState("pi-a", "blocked", { kind: "round-review", detail: "第 3 回合结束", since: 2 });
+
+		const text = buildReview(store.get("pi-a"));
+		assert.match(text, /目标: 把 seen 统一/);
+		assert.match(text, /改完了 3 处 seen/);
+		assert.match(text, /pi-supervisor continue pi-a/);
+		assert.match(text, /pi-supervisor done pi-a/);
+		assert.match(text, /pi-supervisor abort pi-a/);
+		assert.doesNotMatch(text, /sessionFile/);
 	});
 });
 

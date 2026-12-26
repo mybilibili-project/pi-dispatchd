@@ -30,6 +30,8 @@ export default function (pi) {
 	let cwd = "";
 	let liveCtx = null;
 	let lastText = "";
+	let objective = null; // 终极目标只在监工台账里，模型侧不常驻
+	let rounds = 0;
 	let timer = null;
 	// 监工会话自身不受监管：不报、不轮询、不接命令
 	const supervised = name && name === (process.env.SUPERVISOR_SELF || "");
@@ -84,6 +86,22 @@ export default function (pi) {
 					// stale ctx：忽略。宁可漏杀一次，也不能弄崩 pi。
 				}
 				continue;
+			}
+			// 监工下令继续：只注入【一句】具体指令，不重发目标全文
+			if (c.action === "continue") {
+				try {
+					pi.sendMessage(
+						{ customType: "supervisor", content: c.text || "继续。", display: true },
+						{ triggerTurn: true, deliverAs: "followUp" },
+					);
+				} catch {
+					/* 忽略 */
+				}
+				continue;
+			}
+			// 监工确认完成：解除监管，不再上报
+			if (c.action === "done") {
+				objective = null;
 			}
 		}
 	}
@@ -174,8 +192,28 @@ export default function (pi) {
 		try {
 			liveCtx = ctx;
 			await report({ event: "settled", text: lastText });
+			// 回合真正结束（模型停了，控制权交还）→ 交给监工看要不要继续
+			if (objective) await report({ event: "round", objective, text: lastText, rounds: ++rounds });
 		} catch {
 			/* 忽略 */
 		}
+	});
+
+	// /supervise <目标>：登记目标 → 纳入监管；之后每个回合结束都由监工判断是否继续
+	pi.registerCommand("supervise", {
+		description: "把当前会话交给监工：目标写进台账，每回合结束由监工判断是否继续",
+		handler: async (args, ctx) => {
+			const text = String(args || "").trim();
+			if (!text || text === "off" || text === "stop") {
+				objective = null;
+				await report({ event: "release" });
+				ctx.ui.notify("已退出监管。", "info");
+				return;
+			}
+			objective = text;
+			rounds = 0;
+			await report({ event: "register", objective });
+			ctx.ui.notify(`已交给监工，目标：${text.slice(0, 60)}`, "info");
+		},
 	});
 }

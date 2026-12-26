@@ -1,61 +1,97 @@
-// router.test.js —— 只有一种问题：工具卡住（tool-stuck）。
+// router.test.js —— 场景表驱动：tool-stuck（截止时间）+ round-review（事件）。
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { Store } from "../src/store.js";
 import { ingest } from "../src/ingest.js";
-import { createRouter, classify } from "../src/router.js";
-import { PROBLEMS, isProblem } from "../src/problems.js";
+import { createRouter } from "../src/router.js";
+import { SCENARIOS, byId } from "../src/scenarios/index.js";
 
 const boot = () => {
 	const store = new Store();
-	const router = createRouter(store, { hungMs: 1000, log: () => {} });
+	const router = createRouter(store, { log: () => {} });
 	return { store, router };
 };
 
-describe("问题清单", () => {
-	test("目前只有一种问题", () => {
-		assert.deepEqual(Object.keys(PROBLEMS), ["tool-stuck"]);
-		assert.ok(isProblem("tool-stuck"));
-		assert.ok(!isProblem("stuck"));
+describe("场景注册表", () => {
+	test("目前注册了两种场景", () => {
+		assert.deepEqual(
+			SCENARIOS.map((s) => s.id),
+			["tool-stuck", "round-review"],
+		);
+		assert.equal(byId("tool-stuck").trigger, "deadline");
+		assert.equal(byId("round-review").trigger, "event");
+		assert.equal(byId("round-review").on, "round");
+	});
+
+	test("每个场景都声明了 decisions，且都有 abort", () => {
+		for (const s of SCENARIOS) {
+			assert.ok(Array.isArray(s.decisions) && s.decisions.length > 0, s.id);
+			assert.ok(s.decisions.includes("abort"), s.id);
+		}
 	});
 });
 
-describe("工具卡住", () => {
-	test("超过阈值 → tool-stuck，带证据", () => {
-		const t = { state: "running", tool: { name: "bash", startedAt: 0 } };
-		const v = classify(t, 200_000, { hungMs: 120_000 });
-		assert.equal(v.kind, "tool-stuck");
-		assert.match(v.detail, /bash/);
-	});
-
-	test("未超阈值 → null", () => {
-		const t = { state: "running", tool: { name: "bash", startedAt: 0 } };
-		assert.equal(classify(t, 60_000, { hungMs: 120_000 }), null);
-	});
-
-	test("没有工具在飞 → null（整轮没动静不算问题）", () => {
-		const t = { state: "running", tool: null };
-		assert.equal(classify(t, 9e9, { hungMs: 120_000 }), null);
-	});
-
-	test("router 写台账并发异常", () => {
+describe("场景 tool-stuck（截止时间触发）", () => {
+	test("到点记一次，写台账并发异常", () => {
 		const { store, router } = boot();
-		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1000);
-		const actions = router.tick(5000);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" }, 1000);
 
-		assert.equal(actions.length, 1);
-		assert.equal(actions[0].kind, "tool-stuck");
-		assert.ok(actions[0].seq > 0);
+		const anomaly = router.onDeadline("pi-a");
+		assert.equal(anomaly.kind, "tool-stuck");
+		assert.match(anomaly.detail, /bash/);
+		assert.ok(anomaly.seq > 0);
 		assert.equal(store.get("pi-a").state, "blocked");
 		assert.equal(store.get("pi-a").blocks.length, 1);
 	});
 
-	test("同一类问题重复 tick 不虚增", () => {
+	test("同一个工具只记一次", () => {
 		const { store, router } = boot();
-		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1000);
-		assert.equal(router.tick(5000).length, 1);
-		assert.equal(router.tick(6000).length, 0);
-		assert.equal(router.tick(7000).length, 0);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" }, 1000);
+		assert.ok(router.onDeadline("pi-a"));
+		assert.equal(router.onDeadline("pi-a"), null, "同一个 toolCallId 不重复记");
 		assert.equal(store.get("pi-a").blocks.length, 1);
+	});
+
+	test("没有工具在飞 → 不记", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "turn_start" }, 1000);
+		assert.equal(router.onDeadline("pi-a"), null);
+	});
+});
+
+describe("场景 round-review（回合结束触发）", () => {
+	test("有目标才触发，材料带最后一条消息", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "把 seen 统一" }, 0);
+		ingest(store, { name: "pi-a", event: "round", rounds: 1, text: "改完了 3 处" }, 1);
+
+		const actions = router.onEvent(store.get("pi-a"), "round");
+		assert.equal(actions.length, 1);
+		assert.equal(actions[0].kind, "round-review");
+		assert.equal(store.get("pi-a").lastText, "改完了 3 处");
+	});
+
+	test("没有登记目标 → 不触发", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "round", rounds: 1, text: "x" }, 1);
+		assert.deepEqual(router.onEvent(store.get("pi-a"), "round"), []);
+	});
+
+	test("每一回合各记一次（subject = 回合号）", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "g" }, 0);
+		for (const n of [1, 2, 3]) {
+			ingest(store, { name: "pi-a", event: "round", rounds: n, text: `第 ${n} 回合` }, n);
+			assert.equal(router.onEvent(store.get("pi-a"), "round").length, 1, `回合 ${n}`);
+		}
+		assert.equal(store.get("pi-a").blocks.length, 3);
+	});
+
+	test("register / release 改目标", () => {
+		const { store } = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "g" }, 0);
+		assert.equal(store.get("pi-a").objective, "g");
+		ingest(store, { name: "pi-a", event: "release" }, 1);
+		assert.equal(store.get("pi-a").objective, null);
 	});
 });
