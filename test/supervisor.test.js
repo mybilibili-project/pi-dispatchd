@@ -28,10 +28,10 @@ describe("调度台只记账，不处置", () => {
 
 	test("反复卡住只累加历史，仍然不自动处置", () => {
 		const { store, router } = boot();
-		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 0);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" }, 0);
 		router.onDeadline("pi-a");
-		ingest(store, { name: "pi-a", event: "tool_end" }, 6000);
-		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 7000);
+		ingest(store, { name: "pi-a", event: "tool_end", toolCallId: "c1" }, 6000);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c2" }, 7000);
 		router.onDeadline("pi-a");
 
 		const t = store.get("pi-a");

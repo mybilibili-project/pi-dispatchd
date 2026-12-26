@@ -124,6 +124,8 @@ export default function (pi) {
 	});
 
 	pi.on("session_shutdown", async () => {
+		// 会话退出：告诉调度台，否则台账里会留一堆已关闭的会话
+		await report({ event: "bye" });
 		stopPoll();
 		liveCtx = null;
 	});

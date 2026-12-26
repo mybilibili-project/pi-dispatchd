@@ -10,11 +10,14 @@ export function createRouter(store, { log = console.log, now = Date.now } = {}) 
 	function record(task, scenario) {
 		const subject = scenario.subject ? String(scenario.subject(task) ?? "") : "";
 		const key = `${scenario.id}:${subject}`;
-		if (task.blocker?.key === key) return null;
+		// 去重看独立字段：blocker 会被 ingest 的 settled / tool_end 清掉，
+		// 但同一个回合/同一个工具的重复上报仍必须吞掉。
+		if (task.lastAnomalyKey === key) return null;
 
 		const at = now();
 		const detail = scenario.detail(task);
 		store.setState(task.name, "blocked", { kind: scenario.id, key, detail, since: at });
+		store.upsert(task.name, { lastAnomalyKey: key });
 		store.addBlock(task.name, { at, kind: scenario.id, detail });
 
 		const anomaly = { seq: store.nextSeq(), name: task.name, scenario: scenario.id, kind: scenario.id, detail, at };

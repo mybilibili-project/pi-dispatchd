@@ -24,6 +24,8 @@ export function ingest(store, report, nowMs = Date.now()) {
 
 		case "tool_end": {
 			patch.tool = null;
+			// 工具回来了：这条工具卡死的去重键作废（下一次同类卡住要能重新报）
+			if (String(store.get(name)?.lastAnomalyKey || "").startsWith("tool-stuck:")) patch.lastAnomalyKey = null;
 			// 工具结束 = 卡死解除；否则会永远停在 blocked
 			const cur = store.get(name);
 			if (cur?.state === "blocked" && cur.blocker?.kind === "tool-stuck") {
@@ -55,12 +57,23 @@ export function ingest(store, report, nowMs = Date.now()) {
 		case "register":
 			patch.objective = String(report.objective || "");
 			patch.rounds = 0;
+			patch.lastAnomalyKey = null;
 			patch.state = "idle";
 			patch.blocker = null;
 			break;
 
+		// 会话退出：台账里标记一下，否则监工会对着已经关掉的会话下令
+		case "bye":
+			patch.state = "exited";
+			patch.lastAnomalyKey = null;
+			patch.tool = null;
+			patch.blocker = null;
+			patch.objective = null;
+			break;
+
 		case "release":
 			patch.objective = null;
+			patch.lastAnomalyKey = null;
 			patch.state = "idle";
 			patch.blocker = null;
 			break;
@@ -72,7 +85,7 @@ export function ingest(store, report, nowMs = Date.now()) {
 			patch.lastText = report.text ? String(report.text) : "";
 			patch.tool = null;
 			patch.state = "idle";
-			patch.blocker = null;
+			// 故意不清 blocker：它的 key（场景 + 回合号）是用来吞掉重复上报的
 			break;
 
 		default:

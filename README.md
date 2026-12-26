@@ -30,6 +30,9 @@ pi-01a28d3b   tool-stuck    工具 bash 已运行 320s 未结束
 pi-01a28d3b   round-review  第 3 回合结束，等监工判断是否继续
 ```
 
+会话退出时插件会上报 `bye` → 台账标记 `exited`，不会留下"看起来还在跑"的死会话。
+重复上报会被去重（同一个工具调用 / 同一回合只记一次）。
+
 ## 目标交给监工（/supervise）
 
 目标不常驻模型上下文——它存在**监工台账**里：
@@ -61,7 +64,7 @@ node src/index.js review pi-01a28d3b   # 给监工看的材料
 | `blocked` | 只看有问题的 |
 | `watch [秒]` | 等新问题（长轮询，监工主循环用） |
 | `review <name>` | 问题详情 + 可用命令 |
-| `abort <name>` | **中止**：下发 abort，杀进程树 |
+| `abort <name> "原因"` | **中止**：杀进程树；空闲会话则只终止监管 |
 | `keep <name> "原因"` | 放过工具卡住 |
 | `continue <name> "指令"` | **让模型继续**：只注入这一句 |
 | `done <name>` | 确认目标完成，解除监管 |
@@ -119,7 +122,7 @@ cp -r plugins/pi/pi-supervisor ~/.pi/agent/extensions/pi-supervisor
 ## 测试
 
 ```bash
-npm test              # 139 个用例
+npm test              # 156 个用例
 ```
 
 ## 旧代码

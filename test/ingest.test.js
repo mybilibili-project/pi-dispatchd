@@ -111,3 +111,16 @@ describe("未知事件", () => {
 		assert.equal(t.state, "running", "状态不被未知事件改动");
 	});
 });
+
+describe("会话退出", () => {
+	test("bye：状态 exited，清掉工具和阻塞，目标置空", () => {
+		const store = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "g" }, 0);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash" }, 1);
+		const t = ingest(store, { name: "pi-a", event: "bye" }, 2);
+		assert.equal(t.state, "exited");
+		assert.equal(t.tool, null);
+		assert.equal(t.blocker, null);
+		assert.equal(t.objective, null);
+	});
+});

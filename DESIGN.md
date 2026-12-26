@@ -224,7 +224,7 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 | `src/scenarios/*.js` | **场景表**：tool-stuck（deadline）/ round-review（event） |
 | `src/deadline.js` | 事件武装的一次性截止时间，零轮询 |
 | `src/store.js` | 台账，纯内存（不落盘） |
-| `src/ingest.js` | 上报 → 台账（含 register / round / release） |
+| `src/ingest.js` | 上报 → 台账（含 register / round / release / bye） |
 | `src/router.js` | 按场景表判定，写回台账 |
 | `src/server.js` | HTTP API + abort / continue / done 命令通道 |
 | `src/render.js` | 纯渲染：时间格式 + 台账表格（无副作用，可单测） |
@@ -233,7 +233,7 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 
 验证：
 
-- `npm test` —— 139 个用例通过
+- `npm test` —— 156 个用例通过
 
 已删除：
 
@@ -246,6 +246,17 @@ tool_execution_end   → deadlines.disarm(name)  // clearTimeout
 - 侧车适配器残留：`hello` / `external` 分支
 - `problems.js`（被 `src/scenarios/` 取代）
 - goal 模式全部内容（`goal.ts` / `goal-state.ts` / `usage.ts` / `vendor/pi-goal`）
+
+### 去重键
+
+`task.lastAnomalyKey = "<场景>:<主体>"`（主体 = 工具调用 id 或回合号）。
+存在**独立字段**里，不放 blocker——blocker 会被 `settled` / `tool_end` 清掉，
+但同一个回合的重复上报仍必须吞掉。`register` / `release` / `bye` 会重置它。
+
+### 会话退出
+
+插件在 `session_shutdown` 上报 `bye` → 台账 `state="exited"`，并取消该会话的截止时间。
+不这么做，调度台跑一天后台账里全是已关闭的会话，监工会对着死会话下令。
 
 未做：
 

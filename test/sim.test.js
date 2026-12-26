@@ -2,7 +2,8 @@
 // 零真 pi、零真 token、零会话文件：假 agent 按真实事件顺序驱动真插件，真 HTTP 调度台。
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { bootDaemon, get, sleep, waitFor } from "./helpers/server.js";
+import { bootDaemon, get, post, sleep, waitFor } from "./helpers/server.js";
+import { cli } from "./helpers/cli.js";
 import { makeMockPi } from "./helpers/mock-pi.js";
 import { makeMockSupervisor } from "./helpers/mock-supervisor.js";
 
@@ -281,6 +282,213 @@ describe("监管范围：只打扰该打扰的", () => {
 			assert.deepEqual(sup.log.map((l) => l.name).sort(), ["pi-hung", "pi-round"]);
 			assert.equal(plain.aborts.length, 0);
 			assert.equal(plain.sent.length, 0, "没登记的会话收不到任何指令");
+		} finally {
+			await d.close();
+		}
+	});
+});
+
+describe("会话退出与重连", () => {
+	test("退出后台账标记 exited；同名重连复用同一条台账，监管能恢复", async () => {
+		const d = await bootDaemon();
+		try {
+			const A = await spawnAgent(d.base, "pi-A", { sessionId: "sid-1" });
+			await A.supervise("目标一");
+			await A.round({ tools: [{ name: "edit" }], text: "做了一点" });
+			await waitFor(async () => (await anomalies(d.base)).length === 1, { label: "第一回合异常" });
+
+			await A.sessionShutdown();
+			await waitFor(async () => (await task(d.base, "pi-A")).state === "exited", { label: "exited" });
+			const t = await task(d.base, "pi-A");
+			assert.equal(t.objective, null, "退出后不再挂着目标");
+			assert.equal(t.blocker, null);
+
+			// 同一个 name 重新连上来（新进程）
+			const A2 = await spawnAgent(d.base, "pi-A", { sessionId: "sid-1" });
+			await A2.supervise("目标二");
+			await waitFor(async () => (await task(d.base, "pi-A")).objective === "目标二", { label: "重连后登记" });
+
+			await A2.round({ tools: [{ name: "edit" }], text: "重连后继续干" });
+			await waitFor(async () => (await anomalies(d.base)).length === 2, { label: "重连后回合异常" });
+		} finally {
+			await d.close();
+		}
+	});
+});
+
+describe("并发与去重", () => {
+	test("6 个 agent × 3 回合：台账各自独立，异常一条不少一条不多", async () => {
+		const d = await bootDaemon();
+		try {
+			const names = ["pi-1", "pi-2", "pi-3", "pi-4", "pi-5", "pi-6"];
+			const agents = [];
+			for (const nm of names) {
+				const a = await spawnAgent(d.base, nm);
+				await a.supervise(`目标-${nm}`);
+				agents.push(a);
+			}
+			await waitFor(
+				async () => {
+					const list = (await get(d.base, "/api/tasks")).json.tasks;
+					return list.filter((t) => t.objective?.startsWith("目标-")).length === 6 ? list : null;
+				},
+				{ label: "6 个都登记了" },
+			);
+
+			for (let r = 1; r <= 3; r++) {
+				for (const [i, a] of agents.entries()) {
+					await a.round({ tools: [{ name: "edit" }], text: `${names[i]} 第 ${r} 回合` });
+				}
+			}
+
+			await waitFor(async () => (await anomalies(d.base)).length === 18, {
+				timeoutMs: 5000,
+				label: "18 条回合异常",
+			});
+
+			const list = (await get(d.base, "/api/tasks")).json.tasks;
+			for (const nm of names) {
+				const t = list.find((x) => x.name === nm);
+				assert.equal(t.rounds, 3, `${nm} 回合数`);
+				assert.equal(t.lastText, `${nm} 第 3 回合`, `${nm} 最后一条消息`);
+			}
+
+			// 监工一次全处理
+			const sup = makeMockSupervisor(d.base, () => ({ action: "continue", text: "继续" }));
+			await sup.tick();
+			assert.equal(sup.log.length, 18);
+			for (const a of agents) {
+				await waitFor(async () => a.sent.length === 3, { label: `${a.ctx.cwd} 收到 3 条指令` });
+			}
+		} finally {
+			await d.close();
+		}
+	});
+
+	test("同一回合重复上报（插件重试）：只记一条", async () => {
+		const d = await bootDaemon();
+		try {
+			// 直接打同一回合三次（模拟网络重试；插件自己会递增回合号，所以走 HTTP）
+			await post(d.base, "/api/report", { name: "pi-A", event: "register", objective: "目标" });
+			for (let i = 0; i < 3; i++) {
+				await post(d.base, "/api/report", { name: "pi-A", event: "settled", text: "同一回合" });
+				await post(d.base, "/api/report", { name: "pi-A", event: "round", rounds: 7, text: "同一回合" });
+			}
+			await sleep(100);
+			assert.equal((await anomalies(d.base)).length, 1, "subject = 回合号，重复上报要吞掉");
+		} finally {
+			await d.close();
+		}
+	});
+
+	test("两个监工并发取异常：不重复认领", async () => {
+		const d = await bootDaemon();
+		try {
+			const A = await spawnAgent(d.base, "pi-A");
+			await A.supervise("目标");
+			for (let r = 1; r <= 2; r++) {
+				await A.round({ tools: [{ name: "edit" }], text: `第 ${r} 回合` });
+				await waitFor(
+					async () => (await get(d.base, "/api/anomalies?wait=0&peek=1")).json.anomalies.length === r,
+					{ label: `第 ${r} 条` },
+				);
+			}
+
+			const [a, b] = await Promise.all([
+				get(d.base, "/api/anomalies?wait=0"),
+				get(d.base, "/api/anomalies?wait=0"),
+			]);
+			const got = [...a.json.anomalies, ...b.json.anomalies].map((x) => x.seq);
+			assert.equal(got.length, 2, "两条异常只能被领走一次");
+			assert.deepEqual(got.sort(), [1, 2], "没有重复、没有遗漏");
+		} finally {
+			await d.close();
+		}
+	});
+
+	test("continue 撞上 agent 正在跑：不崩，指令仍被记录", async () => {
+		const d = await bootDaemon({ hungMs: 5000 });
+		try {
+			const A = await spawnAgent(d.base, "pi-A");
+			await A.supervise("目标");
+			// 工具卡着，agent 不是 idle
+			await A.round({ tools: [{ name: "bash" }], keepToolOpen: true });
+
+			await post(d.base, "/api/tasks/pi-A/continue", { text: "跑着也给我继续" });
+			await waitFor(async () => A.sent.length === 1, { label: "指令送达" });
+			assert.equal(A.sent[0].msg.content, "跑着也给我继续");
+			assert.equal(A.sent[0].opts.triggerTurn, true);
+		} finally {
+			await d.close();
+		}
+	});
+
+	test("超长最后一条消息：存得下、review 不炸", async () => {
+		const d = await bootDaemon();
+		try {
+			const A = await spawnAgent(d.base, "pi-A");
+			await A.supervise("目标");
+			const big = "很长的总结。".repeat(10_000); // ~60k 字
+			await A.round({ tools: [{ name: "edit" }], text: big });
+			await waitFor(async () => (await anomalies(d.base)).length === 1, { label: "异常" });
+
+			const r = await get(d.base, "/api/tasks/pi-A");
+			assert.ok(r.json.lastText.length >= big.length, "台账里不丢内容");
+
+			const review = await cli(["review", "pi-A"], { SUPERVISOR_URL: d.base });
+			assert.equal(review.code, 0);
+			assert.match(review.stdout, /目标: 目标/);
+		} finally {
+			await d.close();
+		}
+	});
+});
+
+describe("一个目标走完整个生命周期", () => {
+	test("3 个回合：continue → continue → done，之后彻底安静", async () => {
+		const d = await bootDaemon();
+		try {
+			const A = await spawnAgent(d.base, "pi-A");
+			await A.supervise("三步走完这个目标");
+			await waitFor(async () => (await task(d.base, "pi-A")).objective === "三步走完这个目标", {
+				label: "registered",
+			});
+
+			// 监工策略：前两回合让它继续，第三回合确认完成
+			const sup = makeMockSupervisor(d.base, (_a, t) =>
+				t.rounds < 3 ? { action: "continue", text: `继续第 ${t.rounds + 1} 步` } : { action: "done", reason: "三步都核对过" },
+			);
+
+			for (let r = 1; r <= 3; r++) {
+				await A.round({ tools: [{ name: "edit" }], text: `完成第 ${r} 步` });
+				await waitFor(async () => (await anomalies(d.base)).length === 1, { label: `第 ${r} 回合异常` });
+				await sup.tick();
+				if (r < 3) {
+					await waitFor(async () => A.sent.length === r, { label: `第 ${r} 条指令送达` });
+				} else {
+					await sleep(150);
+				}
+			}
+
+			assert.deepEqual(
+				sup.log.map((l) => l.action),
+				["continue", "continue", "done"],
+			);
+			assert.deepEqual(
+				A.sent.map((s) => s.msg.content),
+				["继续第 2 步", "继续第 3 步"],
+				"只注入监工给的指令，没有目标全文",
+			);
+
+			const t = await task(d.base, "pi-A");
+			assert.equal(t.rounds, 3);
+			assert.equal(t.judged.decision, "done");
+			assert.equal(t.objective, "三步走完这个目标", "台账留着目标当记录（谁做完了什么）");
+
+			// 之后无论再跑多少回合，都不再打扰监工
+			await A.round({ tools: [{ name: "edit" }], text: "多余的回合" });
+			await sleep(200);
+			assert.equal((await anomalies(d.base)).length, 0);
 		} finally {
 			await d.close();
 		}

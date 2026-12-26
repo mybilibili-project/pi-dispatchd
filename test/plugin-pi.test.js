@@ -306,6 +306,10 @@ describe("插件生命周期", () => {
 		const r = await get(d.base, "/api/commands?name=pi-l1");
 		assert.equal(r.json.commands.length, 1, "轮询已停，命令还在队列里");
 		assert.equal(fake.aborts.length, 0, "不该再调 abort");
+
+		const t = await get(d.base, "/api/tasks/pi-l1");
+		assert.equal(t.json.state, "exited", "会话退出要告诉调度台，否则台账里全是死会话");
+		assert.equal(t.json.tool, null);
 	});
 
 	test("message_end 只记 assistant 文本（user 不覆盖）", async () => {

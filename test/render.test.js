@@ -76,3 +76,11 @@ describe("renderTable", () => {
 		assert.match(lines[2], /pi-b/);
 	});
 });
+
+describe("renderTable：会话退出", () => {
+	test("exited 会话照常显示状态，不再挂着 kind", () => {
+		const lines = renderTable([{ name: "pi-a", state: "exited", updatedAt: 0, cwd: "/w" }], 1000);
+		assert.match(lines[1], /exited/);
+		assert.match(lines[1], /- /);
+	});
+});

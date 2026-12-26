@@ -89,12 +89,12 @@ if (cmd === "serve") {
 	}
 	console.log(buildReview(await apiGet(`/api/tasks/${encodeURIComponent(name)}`)));
 } else if (cmd === "abort") {
-	const name = args[0];
+	const [name, ...rest] = args;
 	if (!name) {
-		console.error("用法: pi-supervisor abort <name>");
+		console.error('用法: pi-supervisor abort <name> "原因"');
 		process.exit(1);
 	}
-	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/abort`)));
+	console.log(JSON.stringify(await apiPost(`/api/tasks/${encodeURIComponent(name)}/abort`, { reason: rest.join(" ") })));
 } else if (cmd === "continue") {
 	const [name, ...rest] = args;
 	if (!name) {

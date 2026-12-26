@@ -95,3 +95,28 @@ describe("场景 round-review（回合结束触发）", () => {
 		assert.equal(store.get("pi-a").objective, null);
 	});
 });
+
+describe("去重键的生命周期", () => {
+	test("同一 toolCallId 重复触发只记一次；工具结束后同类卡住能重新报", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" }, 0);
+		assert.ok(router.onDeadline("pi-a"));
+		assert.equal(router.onDeadline("pi-a"), null, "同一个工具不重复记");
+
+		ingest(store, { name: "pi-a", event: "tool_end", toolCallId: "c1" }, 100);
+		ingest(store, { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" }, 200);
+		assert.ok(router.onDeadline("pi-a"), "工具已经回来过，再卡住要能重新报");
+		assert.equal(store.get("pi-a").blocks.length, 2);
+	});
+
+	test("register 新目标后，第 1 回合能重新报", () => {
+		const { store, router } = boot();
+		ingest(store, { name: "pi-a", event: "register", objective: "目标一" }, 0);
+		ingest(store, { name: "pi-a", event: "round", rounds: 1, text: "x" }, 1);
+		assert.equal(router.onEvent(store.get("pi-a"), "round").length, 1);
+
+		ingest(store, { name: "pi-a", event: "register", objective: "目标二" }, 2);
+		ingest(store, { name: "pi-a", event: "round", rounds: 1, text: "y" }, 3);
+		assert.equal(router.onEvent(store.get("pi-a"), "round").length, 1, "新目标的第 1 回合不能被旧键吞掉");
+	});
+});

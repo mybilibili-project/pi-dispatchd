@@ -63,3 +63,38 @@ describe("review 兜底", () => {
 		assert.match(text, /场景: -/);
 	});
 });
+
+describe("会话退出", () => {
+	test("bye 会取消该会话的截止时间（不会对着已退出的会话报卡死）", async () => {
+		const d = await bootDaemon({ hungMs: 5000 });
+		try {
+			await post(d.base, "/api/report", { name: "pi-a", event: "tool_start", toolName: "bash", toolCallId: "c1" });
+			assert.equal(d.deadlines.size(), 1);
+			await post(d.base, "/api/report", { name: "pi-a", event: "bye" });
+			assert.equal(d.deadlines.size(), 0);
+			assert.equal((await get(d.base, "/api/tasks/pi-a")).json.state, "exited");
+		} finally {
+			await d.close();
+		}
+	});
+});
+
+describe("问题队列上限", () => {
+	test("超过 500 条时丢掉最老的，不无限涨", async () => {
+		const d = await bootDaemon();
+		try {
+			// 直接喂 router，不走 HTTP（500 多次请求太慢）
+			d.store.upsert("pi-a", { objective: "g" });
+			for (let i = 1; i <= 505; i++) {
+				d.store.upsert("pi-a", { rounds: i });
+				d.router.onEvent(d.store.get("pi-a"), "round");
+			}
+			const r = await get(d.base, "/api/anomalies?wait=0&peek=1");
+			assert.equal(r.json.anomalies.length, 500, "队列上限 500");
+			assert.equal(r.json.anomalies.at(-1).seq, 505, "保留最新的");
+			assert.equal(r.json.anomalies[0].seq, 6, "丢掉最老的 5 条");
+		} finally {
+			await d.close();
+		}
+	});
+});

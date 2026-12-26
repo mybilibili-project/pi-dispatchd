@@ -59,7 +59,7 @@ export function createServer({
 				const task = ingest(store, body);
 				// 工具开始 → 武装一个一次性截止时间；工具结束 → 取消。不轮询。
 				if (body.event === "tool_start") deadlines?.arm(task.name);
-				if (body.event === "tool_end") deadlines?.disarm(task.name);
+				if (body.event === "tool_end" || body.event === "bye") deadlines?.disarm(task.name);
 				// 事件驱动的场景（如 round = 回合结束）立刻判一次
 				router?.onEvent(task, body.event);
 				return json(res, 200, { ok: true, task: { name: task.name, state: task.state } });
@@ -108,7 +108,16 @@ export function createServer({
 		if (req.method === "POST" && /^\/api\/tasks\/[^/]+\/abort$/.test(p)) {
 			const name = decodeURIComponent(p.split("/")[3]);
 			if (!store.get(name)) return json(res, 404, { ok: false, error: "not found" });
-			return json(res, 200, { ok: true, queued: commands.push(name, { action: "abort" }) });
+			let body = {};
+			try {
+				body = JSON.parse(await readBody(req));
+			} catch {
+				body = {};
+			}
+			const queued = commands.push(name, { action: "abort" });
+			// 和其它处置一样记一笔：谁、什么时候、为什么决定中止
+			store.setJudged(name, { decision: "abort", reason: String(body.reason || ""), at: Date.now(), by: "supervisor" });
+			return json(res, 200, { ok: true, queued, decision: "abort" });
 		}
 
 		// 监工判断：keep（放过工具卡住）/ continue（让模型继续干）/ done（确认目标完成）
